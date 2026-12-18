@@ -172,6 +172,7 @@ def file_activity(h, req):
 CONTRACT_FILES = {'/api/openapi.json': 'mac-control.openapi.json',
                   '/api/mac-control-bridge.openapi.json': 'mac-control-bridge.openapi.json',
                   '/api/mac-control-activity.schema.json': 'mac-control-activity.schema.json',
+                  '/api/host-status.schema.json': 'host-status.schema.json',
                   '/api/ui': 'dashboard-ui.json'}
 
 # Every Mac Control API operation. test_dashboard_api checks these literals against the OpenAPI paths.
@@ -199,6 +200,7 @@ ROUTES = {
     ('GET', '/api/openapi.json'): Route(dashboard_api.contract, True),
     ('GET', '/api/mac-control-bridge.openapi.json'): Route(dashboard_api.contract, True),
     ('GET', '/api/mac-control-activity.schema.json'): Route(dashboard_api.contract, True),
+    ('GET', '/api/host-status.schema.json'): Route(dashboard_api.contract, True),
     ('GET', '/api/ui'): Route(dashboard_api.contract, True),
     ('GET', '/api/fans'): Route(controller_status, True),
     ('POST', '/api/fans'): Route(fans_set, True),
