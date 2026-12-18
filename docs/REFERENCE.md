@@ -337,7 +337,9 @@ interpreter): no `match`, no runtime `X | Y` annotations without
 `zip(strict=)`; `test_python_compat.py` checks this. Platform seams must keep
 macOS defaults identical: the exclusive lock, the `.exe` CLI candidates,
 `CREATE_NO_WINDOW` (0 on POSIX), the `HostStatus` reader and candidate
-arguments, and the NVIDIA keys described above.
+arguments, and the NVIDIA keys described above. The shared web scripts read an
+optional product profile instead of hard-coding Mac wording and GPUs; see
+[Dashboard profile](#dashboard-profile).
 
 HTTP module map:
 
@@ -374,6 +376,171 @@ HTTP module map:
 `test_http_characterization.py` pins the HTTP behaviour (status codes, messages,
 headers, check order and cookie attributes) that the extraction had to keep;
 `test_webcore.py` drives the core through a minimal second product.
+
+## Dashboard profile
+
+The shared web scripts (`app.js`, `chart-inspector.js`, `stats.js`, `power.js`,
+`host-status.js`, `drives.js`, `guide.js`) can serve another product's page
+unchanged. That page describes itself in an optional JSON data block, which is
+parsed and never executed, so it needs no Content Security Policy change:
+
+```html
+<script type="application/json" id="dashboard-profile">{"sliders": ["brightness", "volume"]}</script>
+```
+
+`app.js` parses it right after defining `$` into `globalThis.dashboardProfile`.
+A missing block, invalid JSON, or anything other than a JSON object gives `{}`.
+`dashboardCopy(key, fallback)` returns `dashboardProfile.copy[key]` unless that is
+missing or `null`; an empty string is kept. Mac Control's own `index.html` has no
+profile, so every default below is the literal the scripts used before the seam
+existed and macOS behaviour is unchanged. Code inside test-sliced regions
+(`host-status.js` usage pills, `drives.js` `changeDrive`) reads
+`globalThis.dashboardProfile?.…` inline instead of calling a helper.
+
+| Key | Default | Read by | Effect |
+|---|---|---|---|
+| `sliders` | `["brightness", "keyboard", "volume"]` | `app.js` | Level controls rendered and bound. Presets compare only these (plus mute); the preset tooltip names the keyboard only when it is listed; a preset result's `skipped` list is filtered to these plus `mute` before it is reported. |
+| `gpus` | `[{prefix:"gpu", key:"intelGpu", vendor:"Intel", badge:"INTEGRATED", color:"#a79abd"}, {prefix:"amd", key:"amdGpu", vendor:"AMD", badge:"DISCRETE", color:"#c49b79", canSleep:true}]` | `stats.js` | One stat card per entry, in order: it reads `key` and `` `${key}Info` `` from each sample and writes `#<prefix>-stat-value`, `-stat-name` (sample name, else `badge`), `-stat-detail`, `#<prefix>-chart` (line `color`, aria label and inspector name `<vendor> GPU`). The same list builds the `activityViews` entries keyed by `prefix`, between CPU and RAM. `canSleep` appends the powered-down sentence to the chart's aria label. |
+| `temperatures` | `[{element:"cpu", key:"cpuTemperature", label:"CPU temperature", gpuKey:null}, {element:"gpu", key:"intelTemperature", label:"Intel GPU", gpuKey:"intelGpuInfo"}, {element:"amd", key:"amdTemperature", label:"AMD GPU", gpuKey:"amdGpuInfo"}]` | `stats.js` | One reading per entry into `#<element>-temperature` and `#<element>-temperature-label`; `label` is shown when the sample has no sensor label; `gpuKey` names the GPU info whose `state:"sleeping"` marks the reading as powered down. |
+| `drives.confirmUnmount` | absent (false) | `drives.js` | When true, the first tap on a mounted, unlocked drive shows `drives.labels.confirm` for 4 seconds and only a second tap within that window unmounts. Mounting and unlocking stay one tap. |
+| `drives.labels.<key>` | see below | `drives.js` | Drive button, accessible-name and state wording. |
+| `copy.<key>` | see below | `app.js`, `stats.js`, `power.js`, `host-status.js` | Product wording. |
+
+`copy` keys and defaults:
+
+| Key | Default | File |
+|---|---|---|
+| `applyError` | `Your Mac could not apply this change.` | `app.js` (`api`) |
+| `timeoutError` | `The Mac took too long to respond. Check the connection and try again.` | `app.js` (`api`) |
+| `deviceName` | `Your Mac` | `app.js` (`#device-name` until state names the device) |
+| `brightnessOffNote` | `Off · stays off` | `app.js` |
+| `brightnessZeroNote` | `Off · previous level saved` | `app.js` |
+| `mediaDescription` | `Your Mac’s media keys, right here.` | `app.js` |
+| `mediaSetupDescription` | `One-time Accessibility setup for media keys.` | `app.js` |
+| `syncWaiting` | `WAITING FOR YOUR MAC` | `app.js` |
+| `syncDone` | `IN SYNC WITH YOUR MAC` | `app.js` |
+| `footerOnline` | `LOCAL FIRST. ALWAYS.` | `app.js` |
+| `footerOffline` | `WAITING FOR A LOCAL CONNECTION` | `app.js` |
+| `unreachable` | `Could not reach your Mac.` | `app.js` |
+| `presetUnavailable` | `unavailable on this Mac.` | `app.js` (preset result toast) |
+| `loginIntro` | `Enter your password to control your Mac.` | `app.js` |
+| `loginSetupElsewhere` | `Set your dashboard password once on the host Mac at localhost:8765, then sign in here.` | `app.js` |
+| `networkNote` | `The Mac must stay awake and this service must stay running.` | `app.js` |
+| `networkMissing` | `No local network address found. Connect the Mac to Wi-Fi or Ethernet.` | `app.js` |
+| `startError` | `Unable to connect to the Mac service. Keep the server running, then reload.` | `app.js` |
+| `statsWaiting` | `Waiting for your Mac` | `stats.js` |
+| `osName` | `macOS` | `stats.js` (GPU detail tooltips, powered-down labels) |
+| `powerDetail` | `Whole-Mac system power · readings every 10 seconds.` | `power.js` |
+| `claudeSetupHint` | `Claude plan usage is not set up: add the Mac Control status line to Claude Code (see README)` | `host-status.js` |
+| `codexSetupHint` | `Codex plan usage: install Codex and sign in with ChatGPT on the host Mac (see README)` | `host-status.js` |
+
+`drives.labels` keys and defaults: `mounting` `Mounting…`, `unmounting`
+`Unmounting…`, `unlock` `Unlock`, `mounted` `Mounted`, `unmounted` `Unmounted`,
+`confirm` `Tap again to eject`; accessible-name verbs `unlockAction` `Unlock and
+mount`, `unmountAction` `Unmount`, `mountAction` `Mount`, `confirmAction`
+`Confirm unmount`; state lines `stateLocked` `Locked · password required`,
+`stateDisconnected` `USB disconnected`, `statePartial` `Some volumes are
+mounted`, `stateUnmounted` `Unmounted · available to remount`. The
+`changeDrive` result toast is not parameterized.
+
+Two more seams need no profile entry: when `/api/state` includes
+`brightnessNote`, it replaces `Built-in display` as the brightness note (Mac
+Control's state never includes it), and `renderStats` ends by dispatching
+`document` event `dashboard:stats` with the stats response as `detail`, so a
+product script can render extra readings from the same sample (Mac Control has
+no listener).
+
+### Elements the shared scripts need
+
+A product page that loads the shared scripts must contain these, or a lookup
+throws:
+
+- `app.js`: `main`, `.panel-tabs`, `#panel-controls`, `#toast`,
+  `#connection-label`, `#device-name`, `#sync-label`, `#footer-status`,
+  `#logout`, `#brightness-note`, `#volume-note`, `#audio-output`,
+  `#display-sleep` (with a `.state-label`), `#display-sleep-note`,
+  `#media-description`, `#auth-dialog`, `#auth-title`, `#auth-intro`,
+  `#login-form`, `#login-submit`, `#login-submit-label`, `#login-error`,
+  `#password-input`, `#confirm-password`, `#confirm-password-section`,
+  `#remember-device`, `#network-device`, `#network-dialog`, `#lan-url`,
+  `#connection-note`, `#copy-url`. For every control `C` in `sliders`: `#C`,
+  `#C-value` and `[data-control="C"]`. Every `[data-power="C"]` button needs a
+  `.power-label` and a `[data-control="C"]` card.
+- `stats.js`: `#stats-status` (with a `span`), `.stats-section`,
+  `#cpu-stat-value`, `#cpu-stat-detail`, `#cpu-chart`, `#ram-stat-value` (inside
+  a `.stat-card`), `#ram-free-value`, `#ram-stat-detail`, `#ram-chart`,
+  `#download-stat-value`, `#upload-stat-value`, `#network-stat-detail`,
+  `#network-chart`; for every `gpus` entry `#P-stat-value` (inside a
+  `.stat-card`), `#P-stat-name`, `#P-stat-detail` and `#P-chart`; for every
+  `temperatures` entry `#E-temperature` and `#E-temperature-label`; the activity
+  dialog `#activity-dialog` (with a `form`, `.eyebrow` and
+  `.activity-time span:first-child`), `#activity-title`, `#activity-detail`,
+  `#activity-summary`, `#activity-values`, `#activity-chart`,
+  `#activity-status`, `#power-detail-windows`, `#memory-available`,
+  `#memory-available-value`, `#memory-available-total`,
+  `#memory-available-percent`, `#memory-available-ring`. Each
+  `[data-activity="X"]` button needs an `activityViews` entry `X`, its chart
+  and, for the non-power views, `#X-stat-detail`.
+- `power.js`: `#power-watts`, `#power-live`, `#power-updated`, `#power-energy`,
+  `#power-history-start`, `#power-history-chart`, `#power-energy-chart`,
+  `#power-note`, `#power-daily-open`, `#power-daily-dialog`,
+  `#power-daily-chart`, `#power-daily-rows`, `#power-daily-empty`,
+  `#power-daily-total`, `#power-daily-count`, `#power-daily-today`,
+  `#power-daily-note`.
+- `host-status.js`: `#battery-status`, `#battery-percent`, `#battery-fill`,
+  `#battery-detail`, `#tailscale-status`, `#tailscale-label`, `#claude-usage`,
+  `#claude-note`, `#claude-five-hour`, `#claude-seven-day`, `#claude-model-week`,
+  `#codex-usage`, `#codex-note`, `#codex-primary`, `#codex-secondary`. Each
+  window holds `strong` and `.claude-meter i`; `#claude-model-week` and both
+  Codex windows hold `.claude-window-label`; `#claude-five-hour` and both Codex
+  windows hold `.usage-reset`.
+- `drives.js`: `#drive-cards`, `#drives-status`, `#drive-unlock-dialog`,
+  `#drive-unlock-form`, `#drive-unlock-title`, `#drive-unlock-description`,
+  `#drive-unlock-submit`, `#drive-unlock-error`, `#drive-password`,
+  `label[for="drive-password"]`.
+- `guide.js`: `#dashboard-guide`, `#guide-dialog`, `#guide-status`,
+  `#guide-content`.
+- `chart-inspector.js`: none.
+
+Optional (guarded; a no-op when present, as on Mac Control):
+
+- `#dashboard-profile` and `meta[name="mac-control-base"]`.
+- `#graphics-toggle` and its `[data-graphics]` buttons.
+- `#keyboard-note`, `#keyboard-auto` (with its `.state-label`).
+- `#media-help`; `#help-dialog` and `#helper-path` are used only from its
+  click handler.
+- The level-control elements of a control not in `sliders` (for example
+  `#keyboard`, `#keyboard-value`, `[data-control="keyboard"]`), provided no
+  `[data-power]`, `[data-step]` or `[data-max]` button targets it.
+- The fan-control box, keyed on `#fan-auto` (`const fanUi`). Without it,
+  `renderFans` and every fan, target-form and fan-setup listener are skipped;
+  with it, all of `#fan-constant`, `#fan-target`, `#fan-max`, `#target-form`,
+  `#target-curve-preview`, `#target-curve-label`, `#constant-controls`,
+  `#constant-fans`, `#cpu-target-input`, `#fan-setup`, `#fan-mode-description`,
+  `#fan-readings`, `.fan-section`, `#fan-help-dialog`, `#fan-help-title`,
+  `#fan-help-intro` and `#fan-installer-path` are required.
+- GPU card and temperature elements of entries not in the profile lists (for
+  example the `#amd-*` card or `#gpu-temperature`).
+- Collections read with `querySelectorAll` may be empty: `[data-icon]`,
+  `[data-graphics]`, `[data-step]`, `[data-max]`, `[data-power]`,
+  `[data-preset]`, `[data-media]`, `[data-activity]`, `[data-power-hours]`,
+  `[data-guide]`, `[data-panel][role=tab]` and dialogs.
+
+`inputs.js` and `notifier-activity.js` (Built-in inputs and file-transfer
+progress) are Mac Control page features and are not part of this set.
+
+`test_web_interactions.py` loads the shared scripts in page order on a fake DOM
+in JavaScriptCore: without a profile it checks the Mac defaults above against
+their literal text, and with a product profile on a page that omits the
+graphics toggle, keyboard backlight, media help, fan box and AMD card it checks
+the overrides, the guards and the two-tap unmount.
+
+The two JavaScriptCore suites load macOS's framework by default. To run them on
+another system, point `MAC_CONTROL_JSC_LIBRARY` at a build of the
+JavaScriptCore C API, for example the GTK `libjavascriptcoregtk-6.0.so.1`
+shipped with Playwright's WebKit bundle, with `LD_LIBRARY_PATH` set to that
+bundle's `lib` and `sys/lib` directories; without the variable they are skipped
+off macOS.
 
 ## Local access boundary
 
