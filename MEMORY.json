@@ -43,17 +43,21 @@
       "kind": "project",
       "summary": "Mac Control's full HTTP API and the first integration use case are documented in docs/API.md, packages/contracts/mac-control.openapi.json and packages/contracts/mac-control-api.json.",
       "details": [
-        "The implementation has 32 GET/POST operations under /api/. Documentation revision is 1.5.0; there is no negotiated API version. Authenticated /api/openapi.json serves the full contract with its bridge reference; /api/ui serves the UI map; /api/docs serves both Markdown guides. Hardware schemas remain extensible.",
+        "The implementation has 33 GET/POST operations under /api/. Documentation revision is 1.6.0; there is no negotiated API version. Authenticated /api/openapi.json serves the full contract with its bridge and host-status schema references; /api/host-status.schema.json serves the shared host-status JSON Schema; /api/ui serves the UI map; /api/docs serves both Markdown guides. Hardware schemas remain extensible.",
         "Requests require private/loopback/link-local source and known Host/port checks; cross-site fetches are rejected. POST requires exact http://Host Origin for direct access or the configured HTTPS origin for trusted loopback Tailscale Serve, and a JSON object from 1 through 4096 bytes, even for login and logout. A POST rejected by those checks drains up to 64 KiB of its body (2 s limit) before its 403 so the response is reliably delivered.",
         "Private routes use the mac_control cookie, with fixed 24-hour normal or 30-day remembered expiry. Session inspection, sign-in, first setup and stats/leave do not require a valid session; setup requires loopback and leave can remove only the supplied cookie/viewer lease. There is no Mac Control bearer-token API.",
-        "Maintain docs/API.md, docs/UI.md, the local OpenAPI, API/use-case manifest, dashboard-ui.json and both memory files together as behavior changes. packages/contracts/openapi.json is the separate Notifier API."
+        "These checks are implemented once in webcore.py (DashboardHandler) and the shared endpoint handlers in dashboard_api.py. server.py holds the route table ROUTES, which lists every /api path literal (test_dashboard_api compares them with the OpenAPI paths), and the Mac-only handlers.",
+        "Maintain docs/API.md, docs/UI.md, the local OpenAPI, API/use-case manifest, dashboard-ui.json, packages/contracts/host-status.schema.json (when the host-status shape changes) and both memory files together as behavior changes. packages/contracts/openapi.json is the separate Notifier API."
       ],
       "sources": [
         "server.py",
+        "webcore.py",
+        "dashboard_api.py",
         "auth.py",
         "docs/API.md",
         "packages/contracts/mac-control.openapi.json",
         "packages/contracts/mac-control-api.json",
+        "packages/contracts/host-status.schema.json",
         "docs/UI.md",
         "packages/contracts/dashboard-ui.json"
       ],
@@ -348,13 +352,15 @@
       "kind": "project",
       "summary": "A downstream Windows port reuses this repository's shared Python modules and web assets unchanged, pinned as a git submodule at merged main commits. Shared modules carry small backward-compatible seams whose defaults reproduce macOS behaviour exactly.",
       "details": [
-        "Decision (2026-12-18): this repository stays the single canonical source for the shared core (auth, persistence, Tailscale Serve config, metrics, power, controls, brightness, drives, host status, Claude and Codex usage). Changes the port needs arrive here as reviewed PRs; the port pins only merged main commits and never edits vendored copies.",
-        "Rule: shared modules stay standard-library only and Python 3.9-compatible (the macOS Command Line Tools interpreter) while also running on newer Pythons, including Windows. No match statements, no runtime X | Y annotations without from __future__ import annotations, no parenthesized multi-item with, no zip(strict=), no 3.10+ dataclass options. Check changed files with ast.parse(source, feature_version=(3, 9)).",
+        "Decision (2026-12-18): this repository stays the single canonical source for the shared core (auth, persistence, Tailscale Serve config, metrics, power, controls, brightness, drives, host status, Claude and Codex usage, the HTTP and security core, and the host-status contract). Changes the port needs arrive here as reviewed PRs; the port pins only merged main commits and never edits vendored copies.",
+        "Rule: shared modules stay standard-library only and Python 3.9-compatible (the macOS Command Line Tools interpreter) while also running on newer Pythons, including Windows. No match statements, no runtime X | Y annotations without from __future__ import annotations, no parenthesized multi-item with, no zip(strict=), no 3.10+ dataclass options. test_python_compat.py checks every non-test module with ast.parse(source, feature_version=(3, 9)) plus checks for those constructs, isinstance with X | Y, and f-strings that only Python 3.12+ parses.",
         "Rule: no macOS behaviour change. Defaults reproduce today's commands, strings and output; Windows-only data adds response keys only when it is present.",
         "Seams (2026-12-18): persistence.exclusive_lock(path) is used by claude_usage.record (POSIX: flock on the same 0600 claude-usage.lock; Windows: msvcrt lock on byte 0, about 10 s of retries, then OSError). find_claude checks ~/.local/bin/claude.exe just before PATH. find_codex appends %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin\\codex.exe last, only when LOCALAPPDATA is set. Both query_usage functions and HostStatus.run pass creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), which is 0 (Popen's default) on POSIX.",
         "HostStatus(battery_reader=None, tailscale_candidates=None): the default reader is read_pmset_battery(), which calls self.run(['/usr/bin/pmset', '-g', 'batt']) at call time; the default candidates are the three macOS Tailscale paths, and shutil.which('tailscale') is still appended at snapshot time.",
         "metrics.sample_delta adds nvidiaGpu and nvidiaGpuInfo only when a sample reports an NVIDIA GPU (vendor nvidia or 'nvidia' in the name), and nvidiaTemperature only when the sample contains it. macOS samples never do.",
-        "Bug fix (2026-12-18): a POST rejected by the source, Host or Origin checks first drains up to 64 KiB of its declared body (2 s limit, errors ignored) before the 403 is sent. Closing a socket with unread data resets the connection and could lose the 403, seen as intermittent RemoteDisconnected errors in the HTTP tests. Success paths are unchanged."
+        "Bug fix (2026-12-18): a POST rejected by the source, Host or Origin checks first drains up to 64 KiB of its declared body (2 s limit, errors ignored) before the 403 is sent. Closing a socket with unread data resets the connection and could lose the 403, seen as intermittent RemoteDisconnected errors in the HTTP tests. Success paths are unchanged.",
+        "HTTP core (2026-12-18): webcore.DashboardHandler is the single implementation of the source, Host, forwarding, Origin and Sec-Fetch-Site checks, the drain, the JSON body check, security headers, logging, cookies, sessions and table dispatch, moved unchanged from server.Handler. A product sets server_version, cookie_name, setup_error, static_files and routes ((method, path) → Route(handler, session)) and implements site() and services(), which are read per request. webcore.session_status, login and logout are the standard handlers. dashboard_api.py holds the shared endpoint handlers and hardware_state(); each keeps its own error handling, with no catch-all. server.Handler subclasses the core with server_version MacControl (service.running() checks it), cookie mac_control and the Mac setup message; mac-only handlers (graphics, fans, inputs, connection, file activity) stay in server.py and read its globals at call time. test_http_characterization.py pinned status codes, messages, headers, check order and cookies before the move and passes unchanged after it; test_webcore.py drives the core through a minimal second product.",
+        "Host-status contract (2026-12-18): packages/contracts/host-status.schema.json (JSON Schema 2020-12; $defs HostStatus, Battery, Tailscale, ClaudeUsage, CodexUsage, UsageWindow, ModelUsageWindow, CodexUsageWindow) is the single shape of /api/host-status, moved from the inline OpenAPI schema; objects still allow additional properties. The OpenAPI HostStatus component is a $ref to it, and authenticated GET /api/host-status.schema.json serves it byte for byte. contract_check.validate(instance, schema, base_dir) is a standard-library validator for the keywords the contracts use; it raises on unsupported keywords. test_host_status_contract.py validates real HostStatus output in every battery, Tailscale, Claude and Codex state."
       ],
       "sources": [
         "persistence.py",
@@ -363,13 +369,23 @@
         "host_status.py",
         "metrics.py",
         "server.py",
+        "webcore.py",
+        "dashboard_api.py",
+        "contract_check.py",
+        "packages/contracts/host-status.schema.json",
         "test_persistence.py",
         "test_claude_usage.py",
         "test_codex_usage.py",
         "test_host_status.py",
         "test_controls_metrics.py",
         "test_auth.py",
-        "docs/REFERENCE.md"
+        "test_http_characterization.py",
+        "test_webcore.py",
+        "test_host_status_contract.py",
+        "test_contract_check.py",
+        "test_python_compat.py",
+        "docs/REFERENCE.md",
+        "docs/API.md"
       ],
       "last_reviewed": "2026-12-18"
     }

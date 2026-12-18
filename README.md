@@ -271,7 +271,7 @@ Encrypted-drive mounting distinguishes an actual locked volume from an unlocked 
 
 ## API documentation
 
-Read the [HTTP API guide](docs/API.md) for authentication, request rules, all 21
+Read the [HTTP API guide](docs/API.md) for authentication, request rules, all 33
 current operations, errors and a client example. Machine consumers can start with
 the [API/use-case manifest](packages/contracts/mac-control-api.json) and the full
 [Mac Control OpenAPI](packages/contracts/mac-control.openapi.json). The
