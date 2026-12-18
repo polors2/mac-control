@@ -3,6 +3,22 @@
 let statsRequest = false, statsData = null;
 let statsTimer, statsGeneration=0, fanChanging=false, fanData=null, fanControl=false, fanConfirmedAt=0;
 let fanControllerInfo={}, targetDirty=false;
+// Pages without the fan-control box (a product page may omit it) skip every fan renderer and listener.
+const fanUi=!!$('#fan-auto');
+// GPU cards and temperature readings come from the product profile; the defaults are Mac Control's.
+// A GPU card reads `key` and `${key}Info` from each sample and owns the #<prefix>-stat-*, #<prefix>-chart
+// and data-activity="<prefix>" elements. canSleep adds the powered-down note to its chart label.
+const gpuCards=Array.isArray(dashboardProfile.gpus) ? dashboardProfile.gpus:[
+  {prefix:'gpu',key:'intelGpu',vendor:'Intel',badge:'INTEGRATED',color:'#a79abd'},
+  {prefix:'amd',key:'amdGpu',vendor:'AMD',badge:'DISCRETE',color:'#c49b79',canSleep:true}
+];
+const gpuName=gpu=>`${gpu.vendor} GPU`;
+const temperatureReadings=Array.isArray(dashboardProfile.temperatures) ? dashboardProfile.temperatures:[
+  {element:'cpu',key:'cpuTemperature',label:'CPU temperature',gpuKey:null},
+  {element:'gpu',key:'intelTemperature',label:'Intel GPU',gpuKey:'intelGpuInfo'},
+  {element:'amd',key:'amdTemperature',label:'AMD GPU',gpuKey:'amdGpuInfo'}
+];
+const osName=dashboardCopy('osName','macOS');
 const viewerId=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const memorySize = value => finite(value) ? `${(value/2**30).toFixed(1)} GB`:'—';
@@ -47,7 +63,7 @@ function historyChart(id, history, series, maximum=100, isNetwork=false) {
     if (last && finite(last[line.key])) content+=`<circle cx="${x(last.time).toFixed(2)}" cy="${y(last[line.key]).toFixed(2)}" r="2.5" fill="${line.color}" stroke="#fcfdf7" stroke-width="1.2"/>`;
   }
   chart.innerHTML=content;
-  const names={cpu:'CPU',intelGpu:'Intel GPU',amdGpu:'AMD GPU',ram:'RAM used',download:'↓ Download',upload:'↑ Upload'};
+  const names={cpu:'CPU',...Object.fromEntries(gpuCards.map(gpu=>[gpu.key,gpuName(gpu)])),ram:'RAM used',download:'↓ Download',upload:'↑ Upload'};
   inspectChart(chart,{points:history.filter(point=>point.time>=begin),start:begin,end,left:4,right,top,bottom:baseline,width,x,y,maxDistance:3,
     series:series.map(line=>({...line,name:line.name || names[line.key],format:isNetwork ? rate:value=>`${value.toFixed(1)}%`}))});
 }
@@ -56,7 +72,7 @@ function renderStats(data) {
   const history=data?.history || [], last=history[history.length-1];
   const live=!!data?.running && !data?.error;
   $('#stats-status').classList.toggle('is-live',live);
-  $('#stats-status span').textContent=!authenticated ? 'Sign in to see statistics':data?.error ? 'Reconnecting to statistics':live ? 'Live · 2s':history.length ? 'Waiting for your Mac':'Collecting samples…';
+  $('#stats-status span').textContent=!authenticated ? 'Sign in to see statistics':data?.error ? 'Reconnecting to statistics':live ? 'Live · 2s':history.length ? dashboardCopy('statsWaiting', 'Waiting for your Mac'):'Collecting samples…';
   $('.stats-section').classList.toggle('stats-stale',!live);
   $('#cpu-stat-value').textContent=finite(last?.cpu) ? Math.round(last.cpu):'—';
   $('#cpu-stat-detail').textContent=finite(last?.cpu) ? 'Total CPU utilization':history.length>1 ? 'CPU metrics unavailable':'Collecting a sample…';
@@ -66,21 +82,21 @@ function renderStats(data) {
   $('#ram-free-value').textContent=finite(available) ? (available/2**30).toFixed(1):'—';
   $('#ram-stat-detail').textContent=last?.memory ? `${memorySize(last.memory.used)} / ${memorySize(last.memory.total)} used`:'Memory metrics unavailable';
   $('#ram-stat-value').closest('.stat-card').title=finite(available) ? `${memorySize(available)} free to use · ${$('#ram-stat-detail').textContent} · Includes reclaimable cache` : 'Memory metrics unavailable';
-  for(const [prefix,key,vendor] of [['gpu','intelGpu','Intel'],['amd','amdGpu','AMD']]) {
+  for(const {prefix,key,vendor,badge} of gpuCards) {
     const info=last?.[`${key}Info`], value=last?.[key], sleeping=info?.state==='sleeping';
     $(`#${prefix}-stat-value`).textContent=finite(value) ? Math.round(value):'—';
-    $(`#${prefix}-stat-name`).textContent=info?.name || (vendor==='Intel' ? 'INTEGRATED':'DISCRETE');
+    $(`#${prefix}-stat-name`).textContent=info?.name || badge;
     $(`#${prefix}-stat-name`).title=info?.name || `${vendor} GPU`;
     $(`#${prefix}-stat-detail`).textContent=sleeping ? 'Sleeping · powered down' : finite(value) ? 'Active · GPU utilization' : info ? 'Utilization not reported' : history.length ? `${vendor} GPU not detected`:`Reading ${vendor} graphics…`;
-    $(`#${prefix}-stat-detail`).title=sleeping ? 'macOS has powered down this GPU to save energy. Its utilization is zero while powered off.' : 'Live utilization reported by the macOS graphics driver.';
+    $(`#${prefix}-stat-detail`).title=sleeping ? `${osName} has powered down this GPU to save energy. Its utilization is zero while powered off.` : `Live utilization reported by the ${osName} graphics driver.`;
     $(`#${prefix}-stat-value`).closest('.stat-card').classList.toggle('gpu-sleeping',sleeping);
   }
-  for(const [element,key,label,gpuKey] of [['cpu','cpuTemperature','CPU temperature',null],['gpu','intelTemperature','Intel GPU','intelGpuInfo'],['amd','amdTemperature','AMD GPU','amdGpuInfo']]) {
+  for(const {element,key,label,gpuKey} of temperatureReadings) {
     const sensor=last?.[key], sleeping=gpuKey && last?.[gpuKey]?.state==='sleeping';
     const output=$(`#${element}-temperature`);
     output.textContent=finite(sensor?.celsius) ? `${Math.round(sensor.celsius)}°C`:sleeping ? 'Sleeping':'—°C';
     output.classList.toggle('temperature-word',!finite(sensor?.celsius) && !!sleeping);
-    $(`#${element}-temperature-label`).textContent=sensor?.label ? sensor.label+(sleeping ? ' · sleeping':'') : sleeping ? 'Powered down by macOS':label;
+    $(`#${element}-temperature-label`).textContent=sensor?.label ? sensor.label+(sleeping ? ' · sleeping':'') : sleeping ? `Powered down by ${osName}`:label;
     output.title=finite(sensor?.celsius) ? `${sensor.celsius.toFixed(1)}°C · ${sensor.label}`:sleeping ? 'Temperature unavailable while the GPU is powered down':'Temperature sensor unavailable';
   }
   if(!last || last.time>=fanConfirmedAt) renderFans(last,data?.fanControl,data?.fanController);
@@ -93,22 +109,21 @@ function renderStats(data) {
   const exponent=10**Math.floor(Math.log10(peak));
   const maximum=Math.ceil(peak/exponent)*exponent;
   historyChart('cpu-chart',history,[{key:'cpu',color:'#8ca767'}]);
-  historyChart('gpu-chart',history,[{key:'intelGpu',color:'#a79abd'}]);
-  historyChart('amd-chart',history,[{key:'amdGpu',color:'#c49b79'}]);
+  for(const gpu of gpuCards) historyChart(`${gpu.prefix}-chart`,history,[{key:gpu.key,color:gpu.color}]);
   historyChart('ram-chart',history,[{key:'ram',color:'#6e9fb7'}]);
   historyChart('network-chart',history,[{key:'download',color:'#7da69b'},{key:'upload',color:'#c7a173'}],maximum,true);
   $('#cpu-chart').setAttribute('aria-label',`CPU utilization over the last two minutes. Current: ${finite(last?.cpu) ? last.cpu+' percent':'unavailable'}.`);
-  $('#gpu-chart').setAttribute('aria-label',`Intel GPU utilization over the last two minutes. Current: ${finite(last?.intelGpu) ? last.intelGpu+' percent':'unavailable'}.`);
-  $('#amd-chart').setAttribute('aria-label',`AMD GPU utilization over the last two minutes. Current: ${finite(last?.amdGpu) ? last.amdGpu+' percent':'unavailable'}. ${last?.amdGpuInfo?.state==='sleeping' ? 'GPU powered down by macOS.':''}`);
+  for(const gpu of gpuCards) $(`#${gpu.prefix}-chart`).setAttribute('aria-label',`${gpuName(gpu)} utilization over the last two minutes. Current: ${finite(last?.[gpu.key]) ? last[gpu.key]+' percent':'unavailable'}.${gpu.canSleep ? ` ${last?.[`${gpu.key}Info`]?.state==='sleeping' ? `GPU powered down by ${osName}.`:''}`:''}`);
   $('#network-chart').setAttribute('aria-label',`Network traffic over the last two minutes. Download ${rate(last?.download)}, upload ${rate(last?.upload)}.`);
   $('#ram-chart').setAttribute('aria-label',`RAM utilization over the last two minutes. Current: ${finite(last?.ram) ? last.ram+' percent':'unavailable'}. ${$('#ram-stat-detail').textContent}.`);
   renderActivityDetail(data);
+  // Product-specific scripts (for example extra GPU readings) render from the same sample.
+  document.dispatchEvent(new CustomEvent('dashboard:stats',{detail:data}));
 }
 
 const activityViews={
   cpu:{name:'CPU',lines:[{key:'cpu',name:'CPU',color:'#8ca767'}]},
-  gpu:{name:'Intel GPU',lines:[{key:'intelGpu',name:'Intel GPU',color:'#a79abd'}]},
-  amd:{name:'AMD GPU',lines:[{key:'amdGpu',name:'AMD GPU',color:'#c49b79'}]},
+  ...Object.fromEntries(gpuCards.map(gpu=>[gpu.prefix,{name:gpuName(gpu),lines:[{key:gpu.key,name:gpuName(gpu),color:gpu.color}]}])),
   ram:{name:'RAM',lines:[{key:'ram',name:'Memory utilization',color:'#6e9fb7'}]},
   network:{name:'Network',lines:[{key:'download',name:'↓ Download',color:'#7da69b'},{key:'upload',name:'↑ Upload',color:'#c7a173'}]}
 };
@@ -278,6 +293,7 @@ function updateFanSlider(id) {
 }
 function renderFans(data, installed, controller=fanControllerInfo) {
   fanData=data; fanControl=!!installed;fanControllerInfo=controller || {};
+  if(!fanUi) return;
   const mode=fanMode(), fans=data?.fans || [];
   const targetSupported=!!installed && fanControllerInfo.version>=2;
   const constantSupported=!!installed && fanControllerInfo.version>=3;
@@ -315,9 +331,11 @@ function updateCurveLabel() {
     ? `20s forecast ${finite(info.predictedTemperature) ? info.predictedTemperature.toFixed(1)+'°C':'collecting…'} · aims below ${(goal-(info.headroom || 2)).toFixed(1)}°C · ${info.learningSamples || 0} learned samples${info.learningWarning ? ' · '+info.learningWarning:''}`
     : 'Update the fan helper to enable predictive cooling that learns from temperature, CPU load, and fan response.';
 }
-$('#cpu-target-input').addEventListener('input',()=>{targetDirty=true;$('#cpu-target-input').removeAttribute('aria-invalid');updateCurveLabel();});
-$('#cpu-target-input').addEventListener('blur',()=>{if(targetDirty && fanMode()==='target') applyFanMode('target');});
-$('#cpu-target-input').addEventListener('keydown',event=>{if(event.key==='Enter') {event.preventDefault();event.target.blur();}});
+if(fanUi) {
+  $('#cpu-target-input').addEventListener('input',()=>{targetDirty=true;$('#cpu-target-input').removeAttribute('aria-invalid');updateCurveLabel();});
+  $('#cpu-target-input').addEventListener('blur',()=>{if(targetDirty && fanMode()==='target') applyFanMode('target');});
+  $('#cpu-target-input').addEventListener('keydown',event=>{if(event.key==='Enter') {event.preventDefault();event.target.blur();}});
+}
 async function applyFanMode(mode) {
   let request={mode};
   if(mode==='target') {
@@ -350,16 +368,18 @@ async function sendFanRequest(request) {
     if(next) await sendFanRequest(next);
   }
 }
-for(const mode of ['auto','constant','target','max']) $(`#fan-${mode}`).addEventListener('click',()=>applyFanMode(mode));
-$('#target-form').addEventListener('submit',event=>{event.preventDefault();$('#cpu-target-input').blur();});
-$('#fan-setup').addEventListener('click',async()=>{
-  try {
-    const info=await api('/api/connection');$('#fan-installer-path').textContent=info.fanInstaller;
-    $('#fan-help-title').textContent=fanControl ? 'Update the fan helper.':'Enable fan control.';
-    $('#fan-help-intro').textContent=fanControl ? 'Run the installer once more to add predictive Target cooling and retain independent Constant RPM controls. macOS needs administrator approval to replace the helper.':'Install the administrator helper once to enable Constant, Max, and CPU Target fan modes.';
-    $('#fan-help-dialog').showModal();
-  } catch(error) {toast(error.message,true);}
-});
+if(fanUi) {
+  for(const mode of ['auto','constant','target','max']) $(`#fan-${mode}`).addEventListener('click',()=>applyFanMode(mode));
+  $('#target-form').addEventListener('submit',event=>{event.preventDefault();$('#cpu-target-input').blur();});
+  $('#fan-setup').addEventListener('click',async()=>{
+    try {
+      const info=await api('/api/connection');$('#fan-installer-path').textContent=info.fanInstaller;
+      $('#fan-help-title').textContent=fanControl ? 'Update the fan helper.':'Enable fan control.';
+      $('#fan-help-intro').textContent=fanControl ? 'Run the installer once more to add predictive Target cooling and retain independent Constant RPM controls. macOS needs administrator approval to replace the helper.':'Install the administrator helper once to enable Constant, Max, and CPU Target fan modes.';
+      $('#fan-help-dialog').showModal();
+    } catch(error) {toast(error.message,true);}
+  });
+}
 
 function leaveViewer() {
   fetch(appPath('/api/stats/leave'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({viewer:viewerId}),keepalive:true}).catch(()=>{});

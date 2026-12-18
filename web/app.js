@@ -33,7 +33,16 @@ const paths = {
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.sun}</svg>`;
 document.querySelectorAll('[data-icon]').forEach(el => {el.innerHTML = icon(el.dataset.icon);});
 const $ = selector => document.querySelector(selector);
-const sliders = ['brightness', 'keyboard', 'volume'];
+// A product page may describe itself in <script type="application/json" id="dashboard-profile">.
+// It is data, never executed. Without it every default below is Mac Control's own.
+globalThis.dashboardProfile = (() => {
+  try {
+    const profile = JSON.parse($('#dashboard-profile')?.textContent || '{}');
+    return profile && typeof profile === 'object' && !Array.isArray(profile) ? profile:{};
+  } catch {return {};}
+})();
+function dashboardCopy(key, fallback) {return dashboardProfile.copy?.[key] ?? fallback;}
+const sliders = Array.isArray(dashboardProfile.sliders) ? dashboardProfile.sliders : ['brightness', 'keyboard', 'volume'];
 let state = null, online = false, busy = false, authenticated = false, setupRequired = false, canSetup = false;
 let drainTimer, toastTimer, lastInteraction = 0, failures = 0;
 const pending = new Map(), desired = new Map();
@@ -52,12 +61,12 @@ async function api(path, body, timeoutMs=12000) {
       body:body === undefined ? undefined : JSON.stringify(body), signal:controller.signal});
     const result = await response.json();
     if (!response.ok) {
-      const error = new Error(result.error || 'Your Mac could not apply this change.');
+      const error = new Error(result.error || dashboardCopy('applyError', 'Your Mac could not apply this change.'));
       error.data = result; error.status = response.status; throw error;
     }
     return result;
   } catch(error) {
-    if (error.name === 'AbortError') throw new Error('The Mac took too long to respond. Check the connection and try again.');
+    if (error.name === 'AbortError') throw new Error(dashboardCopy('timeoutError', 'The Mac took too long to respond. Check the connection and try again.'));
     throw error;
   } finally {clearTimeout(timeout);}
 }
@@ -92,8 +101,11 @@ function controlLevel(control) {
 function render() {
   const capabilities = state?.capabilities || {};
   const graphicsMode=desired.get('graphicsMode') ?? state?.graphics?.mode;
-  $('#graphics-toggle').setAttribute('aria-busy',String(desired.has('graphicsMode')));
-  $('#graphics-toggle').title=state?.graphics?.error || (state?.graphics?.installed ? 'Graphics mode · Auto / integrated Intel / discrete AMD':'GPU controls need one-time setup: run install-graphics-helper.command on the host Mac');
+  const graphicsToggle=$('#graphics-toggle');
+  if (graphicsToggle) {
+    graphicsToggle.setAttribute('aria-busy',String(desired.has('graphicsMode')));
+    graphicsToggle.title=state?.graphics?.error || (state?.graphics?.installed ? 'Graphics mode · Auto / integrated Intel / discrete AMD':'GPU controls need one-time setup: run install-graphics-helper.command on the host Mac');
+  }
   document.querySelectorAll('[data-graphics]').forEach(button=>{
     button.disabled=!online || !state?.graphics?.installed || busy || pending.size>0;
     button.setAttribute('aria-pressed',String(button.dataset.graphics===graphicsMode));
@@ -114,13 +126,14 @@ function render() {
     card.style.setProperty('--sun-rotation',`${(value ?? 0)*1.4}deg`);
     document.querySelectorAll(`[data-step^="${control}:"],[data-max="${control}"]`).forEach(button => {button.disabled = !available || (control==='brightness' && !!state?.displaySleep);});
   }
-  $('#device-name').textContent = state?.device || 'Your Mac';
+  $('#device-name').textContent = state?.device || dashboardCopy('deviceName', 'Your Mac');
   const display = controlLevel('brightness') ?? 50;
   const keyboard = controlLevel('keyboard') ?? 0;
   const volume = controlLevel('volume') ?? 0;
   const muted = desired.has('volumePower') ? !desired.get('volumePower') : desired.has('mute') ? !!desired.get('mute') : !!state?.muted;
-  $('#brightness-note').textContent = !state ? 'Reading display…' : !capabilities.brightness ? 'Brightness unavailable' : state.displayOffError ? 'Off persistence unavailable' : state.displayOff ? display === 0 ? 'Off · stays off':'Restoring Off…' : display === 0 ? 'Off · previous level saved':'Built-in display';
-  $('#keyboard-note').textContent = !state ? 'Reading keyboard…' : !capabilities.keyboard ? 'No supported backlight':keyboard === 0 ? 'Off · previous level saved':state.keyboardSuppressed ? 'Limited by ambient light':state.keyboardAuto ? 'Adapting to ambient light':'Manual brightness';
+  $('#brightness-note').textContent = !state ? 'Reading display…' : !capabilities.brightness ? 'Brightness unavailable' : state.displayOffError ? 'Off persistence unavailable' : state.displayOff ? display === 0 ? dashboardCopy('brightnessOffNote', 'Off · stays off'):'Restoring Off…' : display === 0 ? dashboardCopy('brightnessZeroNote', 'Off · previous level saved'):state.brightnessNote || 'Built-in display';
+  const keyboardNote=$('#keyboard-note');
+  if (keyboardNote) keyboardNote.textContent = !state ? 'Reading keyboard…' : !capabilities.keyboard ? 'No supported backlight':keyboard === 0 ? 'Off · previous level saved':state.keyboardSuppressed ? 'Limited by ambient light':state.keyboardAuto ? 'Adapting to ambient light':'Manual brightness';
   $('#volume-note').textContent = !state ? 'Reading sound…' : !capabilities.volume ? 'Output volume unavailable':muted ? 'Muted · volume saved':'Output volume';
   $('#audio-output').textContent = state?.audioOutput || 'Just the right amount of everything.';
   document.querySelectorAll('[data-power]').forEach(button=>{
@@ -141,12 +154,16 @@ function render() {
   $('#display-sleep').title='Your display sleep choice is restored after login.';
   $('#display-sleep-note').textContent=state?.displaySleepError ? 'Display sleep unavailable':!state ? 'Checking display…':desired.has('displaySleep') ? displaySleep ? 'Putting display to sleep…':'Waking display…':displaySleep ? 'Sleeping · stays off':state.displayAsleep ? 'Asleep':'Awake';
   const auto = desired.has('keyboardPower') && !desired.get('keyboardPower') ? false : desired.has('keyboardAuto') ? !!desired.get('keyboardAuto'):!!state?.keyboardAuto;
-  $('#keyboard-auto').disabled = !online || !capabilities.keyboardAuto;
-  $('#keyboard-auto').setAttribute('aria-pressed',String(auto));
-  $('#keyboard-auto .state-label').textContent=auto ? 'On':'Off';
+  const keyboardAuto=$('#keyboard-auto');
+  if (keyboardAuto) {
+    keyboardAuto.disabled = !online || !capabilities.keyboardAuto;
+    keyboardAuto.setAttribute('aria-pressed',String(auto));
+    $('#keyboard-auto .state-label').textContent=auto ? 'On':'Off';
+  }
   document.querySelectorAll('[data-media]').forEach(button => {button.disabled = !online || !capabilities.media;});
-  $('#media-help').hidden = !!capabilities.media;
-  $('#media-description').textContent = capabilities.media ? 'Your Mac’s media keys, right here.':'One-time Accessibility setup for media keys.';
+  const mediaHelp=$('#media-help');
+  if (mediaHelp) mediaHelp.hidden = !!capabilities.media;
+  $('#media-description').textContent = capabilities.media ? dashboardCopy('mediaDescription', 'Your Mac’s media keys, right here.'):dashboardCopy('mediaSetupDescription', 'One-time Accessibility setup for media keys.');
   document.querySelectorAll('[data-preset]').forEach(button => {
     const preset = presets[button.dataset.preset];
     button.disabled = !online || busy || pending.size>0 || !preset || !sliders.some(key=>capabilities[key]);
@@ -154,12 +171,12 @@ function render() {
     const active = online && state && sliders.every(key=>!capabilities[key] || Math.abs((state[key] ?? -100)-preset[key])<=1) && (!capabilities.mute || !!state.muted===!!preset.mute);
     button.classList.toggle('active',!!active);
     button.setAttribute('aria-pressed',String(!!active));
-    button.title = `${preset.name}: display ${preset.brightness}%, keyboard ${preset.keyboard}%, volume ${preset.volume}%, ${preset.mute ? 'muted':'unmuted'}`;
+    button.title = `${preset.name}: display ${preset.brightness}%, ${sliders.includes('keyboard') ? `keyboard ${preset.keyboard}%, `:''}volume ${preset.volume}%, ${preset.mute ? 'muted':'unmuted'}`;
   });
   $('#logout').hidden = !authenticated;
   $('#logout').disabled = busy || pending.size > 0;
-  $('#sync-label').textContent = !online ? (authenticated ? 'WAITING FOR YOUR MAC':'SIGN IN TO GET STARTED') : busy || pending.size ? 'APPLYING YOUR CHANGES':'IN SYNC WITH YOUR MAC';
-  $('#footer-status').textContent = online ? 'LOCAL FIRST. ALWAYS.':'WAITING FOR A LOCAL CONNECTION';
+  $('#sync-label').textContent = !online ? (authenticated ? dashboardCopy('syncWaiting', 'WAITING FOR YOUR MAC'):'SIGN IN TO GET STARTED') : busy || pending.size ? 'APPLYING YOUR CHANGES':dashboardCopy('syncDone', 'IN SYNC WITH YOUR MAC');
+  $('#footer-status').textContent = online ? dashboardCopy('footerOnline', 'LOCAL FIRST. ALWAYS.'):dashboardCopy('footerOffline', 'WAITING FOR A LOCAL CONNECTION');
 }
 
 function enqueue(control, value, immediate=false) {
@@ -195,7 +212,7 @@ async function drain() {
     } catch(error) {
       if (error.data?.capabilities) state = error.data;
       if (!pending.has(control)) desired.delete(control);
-      toast(error.message || 'Could not reach your Mac.',true);
+      toast(error.message || dashboardCopy('unreachable', 'Could not reach your Mac.'),true);
       if (error.status===401) {authenticated=false; setOnline(false); showLogin();}
       if (!error.status) {pending.clear(); desired.clear(); setOnline(false);}
     }
@@ -218,13 +235,15 @@ document.querySelectorAll('[data-step]').forEach(button => button.addEventListen
 document.querySelectorAll('[data-max]').forEach(button => button.addEventListener('click',()=>enqueue(button.dataset.max,100,true)));
 document.querySelectorAll('[data-power]').forEach(button=>button.addEventListener('click',()=>enqueue(`${button.dataset.power}Power`,button.getAttribute('aria-pressed')!=='true',true)));
 $('#display-sleep').addEventListener('click',()=>enqueue('displaySleep',Number(!(desired.has('displaySleep') ? desired.get('displaySleep'):state.displaySleep || state.displayAsleep)),true));
-$('#keyboard-auto').addEventListener('click',()=>enqueue('keyboardAuto',Number(!(desired.has('keyboardAuto') ? desired.get('keyboardAuto'):state.keyboardAuto)),true));
+$('#keyboard-auto')?.addEventListener('click',()=>enqueue('keyboardAuto',Number(!(desired.has('keyboardAuto') ? desired.get('keyboardAuto'):state.keyboardAuto)),true));
 document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click',async()=>{
   busy=true; lastInteraction=Date.now(); render();
   try {
     const result=await api('/api/presets',{preset:button.dataset.preset},40000);
     state=result.state;
-    toast(result.skipped.length ? `Applied available controls. ${result.skipped.join(', ')} unavailable on this Mac.` : `${presets[button.dataset.preset].name} applied.`,result.skipped.length>0);
+    // Only controls this page offers count as skipped; the server reports every preset control.
+    const skipped=result.skipped.filter(control=>sliders.includes(control) || control==='mute');
+    toast(skipped.length ? `Applied available controls. ${skipped.join(', ')} ${dashboardCopy('presetUnavailable', 'unavailable on this Mac.')}` : `${presets[button.dataset.preset].name} applied.`,skipped.length>0);
   } catch(error) {
     if(error.data?.state) state=error.data.state;
     toast(error.message,true);
@@ -254,7 +273,7 @@ async function refresh(force=false) {
 function showLogin() {
   const setup = setupRequired && canSetup;
   $('#auth-title').textContent = setup ? 'Set your password.' : 'Welcome back.';
-  $('#auth-intro').textContent = setup ? 'Choose a password for your dashboard. Use it on any device on your network.' : setupRequired ? 'Set your dashboard password once on the host Mac at localhost:8765, then sign in here.' : 'Enter your password to control your Mac.';
+  $('#auth-intro').textContent = setup ? 'Choose a password for your dashboard. Use it on any device on your network.' : setupRequired ? dashboardCopy('loginSetupElsewhere', 'Set your dashboard password once on the host Mac at localhost:8765, then sign in here.') : dashboardCopy('loginIntro', 'Enter your password to control your Mac.');
   $('#login-submit-label').textContent = setup ? 'Set password & sign in' : 'Sign in';
   $('#password-input').autocomplete = setup ? 'new-password' : 'current-password';
   $('#confirm-password-section').hidden = !setup;
@@ -294,7 +313,7 @@ $('#network-device').addEventListener('click',async()=>{
   try {
     const info = await api('/api/connection');
     $('#lan-url').textContent = info.urls[0] || `http://${info.hostname}:${info.port}`;
-    $('#connection-note').textContent = info.urls.length ? 'The Mac must stay awake and this service must stay running.':'No local network address found. Connect the Mac to Wi-Fi or Ethernet.';
+    $('#connection-note').textContent = info.urls.length ? dashboardCopy('networkNote', 'The Mac must stay awake and this service must stay running.'):dashboardCopy('networkMissing', 'No local network address found. Connect the Mac to Wi-Fi or Ethernet.');
     $('#network-dialog').showModal();
   } catch(error) {toast(error.message,true);}
 });
@@ -310,7 +329,7 @@ $('#copy-url').addEventListener('click',async()=>{
     toast('Network address copied.');
   } catch {toast('Select and copy the address above.');}
 });
-$('#media-help').addEventListener('click',async()=>{
+$('#media-help')?.addEventListener('click',async()=>{
   try {
     const info = await api('/api/connection');
     $('#helper-path').textContent = info.helperPath || 'Mac Control Media.app (the installer prints its location on the host Mac)';
@@ -338,7 +357,7 @@ async function start() {
     if (authenticated) await refresh(true);
     else {setOnline(false); showLogin();}
   } catch(error) {
-    setOnline(false);toast('Unable to connect to the Mac service. Keep the server running, then reload.',true);
+    setOnline(false);toast(dashboardCopy('startError', 'Unable to connect to the Mac service. Keep the server running, then reload.'),true);
   }
   setInterval(()=>{if (!document.hidden) refresh();},2500);
 }

@@ -77,7 +77,7 @@ function renderClaudeUsage(data) {
   const age=available && Number.isFinite(claude.updatedAt) ? Date.now()/1000-claude.updatedAt:null;
   $('#claude-usage').classList.toggle('is-stale',available && (age===null || age>1800));
   $('#claude-usage').title=available ? `Claude plan usage\n${details.join('\n')}\nUpdated from Claude Code ${age===null ? 'at an unknown time':claudeReportAge(claude.updatedAt)}`
-    :note==='Set up' ? 'Claude plan usage is not set up: add the Mac Control status line to Claude Code (see README)':`Claude plan usage: ${note}`;
+    :note==='Set up' ? globalThis.dashboardProfile?.copy?.claudeSetupHint ?? 'Claude plan usage is not set up: add the Mac Control status line to Claude Code (see README)':`Claude plan usage: ${note}`;
 }
 
 function codexWindowLabel(minutes,fallback) {
@@ -98,7 +98,7 @@ function renderCodexUsage(data) {
   const age=available && Number.isFinite(codex.updatedAt) ? Date.now()/1000-codex.updatedAt:null;
   $('#codex-usage').classList.toggle('is-stale',available && (age===null || age>1800));
   $('#codex-usage').title=available ? `Codex plan usage\n${details.join('\n')}\nUpdated from Codex ${age===null ? 'at an unknown time':claudeReportAge(codex.updatedAt)}`
-    :note==='Set up' || note==='Unavailable' ? 'Codex plan usage: install Codex and sign in with ChatGPT on the host Mac (see README)':`Codex plan usage: ${note}`;
+    :note==='Set up' || note==='Unavailable' ? globalThis.dashboardProfile?.copy?.codexSetupHint ?? 'Codex plan usage: install Codex and sign in with ChatGPT on the host Mac (see README)':`Codex plan usage: ${note}`;
 }
 
 function scheduleHostStatus(delay=10000) {
