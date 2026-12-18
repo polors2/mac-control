@@ -1,0 +1,281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Dashboard host status",
+  "description": "Shared contract for GET /api/host-status, produced by host_status.py, claude_usage.py and codex_usage.py. Served at /api/host-status.schema.json and referenced by the OpenAPI HostStatus component. Objects allow additional properties, as in the OpenAPI.",
+  "$ref": "#/$defs/HostStatus",
+  "$defs": {
+    "HostStatus": {
+      "type": "object",
+      "description": "GET /api/host-status response: host battery, Tailscale state, and Claude and Codex plan usage.",
+      "required": [
+        "battery",
+        "tailscale",
+        "claude",
+        "codex"
+      ],
+      "properties": {
+        "battery": {
+          "$ref": "#/$defs/Battery"
+        },
+        "tailscale": {
+          "$ref": "#/$defs/Tailscale"
+        },
+        "claude": {
+          "$ref": "#/$defs/ClaudeUsage"
+        },
+        "codex": {
+          "$ref": "#/$defs/CodexUsage"
+        }
+      }
+    },
+    "Battery": {
+      "type": "object",
+      "description": "Host battery summary. Percent is null when unavailable; present=false means the host has no battery.",
+      "required": [
+        "available",
+        "present",
+        "percent",
+        "source",
+        "state"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "present": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "percent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "source": {
+          "enum": [
+            "ac",
+            "battery",
+            "unknown"
+          ]
+        },
+        "state": {
+          "enum": [
+            "charging",
+            "charged",
+            "discharging",
+            "not-charging",
+            "no-battery",
+            "unknown",
+            "unavailable"
+          ]
+        }
+      }
+    },
+    "Tailscale": {
+      "type": "object",
+      "description": "Tailscale connection summary; peers, addresses and account details are never returned.",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "connected",
+            "disconnected",
+            "starting",
+            "needs-login",
+            "needs-approval",
+            "not-installed",
+            "unavailable"
+          ]
+        }
+      }
+    },
+    "ClaudeUsage": {
+      "type": "object",
+      "required": [
+        "state",
+        "updatedAt",
+        "fiveHour",
+        "sevenDay",
+        "modelWeekly"
+      ],
+      "description": "Claude plan usage as of the last Claude Code report (status line or usage check), not a live reading. Concurrent reports are merged so usage within a window never decreases.",
+      "properties": {
+        "state": {
+          "enum": [
+            "available",
+            "not-configured",
+            "unavailable"
+          ],
+          "description": "not-configured: nothing has been written yet; unavailable: the usage file is unreadable or invalid."
+        },
+        "updatedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Epoch seconds of the last update."
+        },
+        "fiveHour": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when not reported or once resetsAt has passed."
+        },
+        "sevenDay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when not reported or once resetsAt has passed."
+        },
+        "modelWeekly": {
+          "type": "array",
+          "maxItems": 4,
+          "description": "Per-model weekly windows from the Claude Code usage check (for example Fable). Expired entries are omitted.",
+          "items": {
+            "$ref": "#/$defs/ModelUsageWindow"
+          }
+        }
+      }
+    },
+    "CodexUsage": {
+      "type": "object",
+      "required": [
+        "state",
+        "updatedAt",
+        "primary",
+        "secondary"
+      ],
+      "description": "Codex plan quota windows from a background local app-server account/rateLimits/read request. Latest successful reading retained in memory on failure; no credentials or account details returned.",
+      "properties": {
+        "state": {
+          "enum": [
+            "available",
+            "checking",
+            "not-configured",
+            "unavailable"
+          ],
+          "description": "checking before the first check; not-configured if the Codex CLI is absent; unavailable if no successful reading exists."
+        },
+        "updatedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Epoch seconds of the last successful update."
+        },
+        "primary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodexUsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when not reported or once resetsAt has passed."
+        },
+        "secondary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodexUsageWindow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when not reported or once resetsAt has passed."
+        }
+      }
+    },
+    "UsageWindow": {
+      "type": "object",
+      "description": "A Claude plan usage window.",
+      "required": [
+        "usedPercent",
+        "resetsAt"
+      ],
+      "properties": {
+        "usedPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Percent of the window used, one decimal place."
+        },
+        "resetsAt": {
+          "type": "integer",
+          "description": "Epoch seconds when the window resets."
+        }
+      }
+    },
+    "ModelUsageWindow": {
+      "type": "object",
+      "description": "A per-model weekly Claude usage window.",
+      "required": [
+        "name",
+        "usedPercent",
+        "resetsAt"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Server-supplied model label, e.g. Fable."
+        },
+        "usedPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "resetsAt": {
+          "type": "integer",
+          "description": "Epoch seconds when the window resets."
+        }
+      }
+    },
+    "CodexUsageWindow": {
+      "type": "object",
+      "description": "A Codex quota window.",
+      "required": [
+        "usedPercent",
+        "resetsAt",
+        "windowMinutes"
+      ],
+      "properties": {
+        "usedPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Percent of the window used, one decimal place."
+        },
+        "resetsAt": {
+          "type": "integer",
+          "description": "Epoch seconds when the window resets."
+        },
+        "windowMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 525600,
+          "description": "Reported quota window duration in minutes."
+        }
+      }
+    }
+  }
+}

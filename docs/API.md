@@ -1,12 +1,17 @@
 # Mac Control HTTP API
 
-Documentation revision **1.5.0**, reviewed against this checkout on **2026-11-04**.
+Documentation revision **1.6.0**, reviewed against this checkout on **2026-12-18**.
 This revision versions the documentation, not a version negotiated by the server.
 The routes currently use `/api/` without an API version prefix.
 
 The API serves the dashboard's controls, telemetry and optional integrations.
 Python's `ThreadingHTTPServer` in [server.py](../server.py) dispatches requests to
 the authentication store, control managers, native helpers and Notifier bridge.
+`server.py` holds the route table and the Mac-only handlers. The network, Origin,
+body and session checks described below live in the shared HTTP core
+[webcore.py](../webcore.py), and the shared endpoint handlers in
+[dashboard_api.py](../dashboard_api.py), so another dashboard built on this
+repository applies the same rules.
 The default origin is `http://localhost:8765`; `--port` can change the port and
 `--host` selects `0.0.0.0` (default) or `127.0.0.1`.
 
@@ -21,7 +26,8 @@ controls and presets have JSON action endpoints. Values are numeric data and
 metadata; observed telemetry and historical totals are read-only. See the
 [design and UI guide](UI.md) for every element's purpose, fields, units and API
 mapping. The **?** beside **Connected locally** opens both guides. Authenticated
-clients can also read `/api/docs`, `/api/ui` and `/api/openapi.json`.
+clients can also read `/api/docs`, `/api/ui`, `/api/openapi.json` and
+`/api/host-status.schema.json`.
 
 ## Request and response rules
 
@@ -130,6 +136,7 @@ rules. Read routes can still refresh caches or sampling leases.
 | `GET /api/openapi.json` | None | Complete Mac Control OpenAPI. Relative bridge references resolve beside this endpoint. |
 | `GET /api/mac-control-bridge.openapi.json` | None | Notifier-exported bridge contract, served to resolve OpenAPI references. |
 | `GET /api/mac-control-activity.schema.json` | None | Notifier-exported activity/configuration JSON Schema; documentation only, without private configuration or credentials. |
+| `GET /api/host-status.schema.json` | None | Shared JSON Schema 2020-12 for the `/api/host-status` response, served to resolve the OpenAPI `HostStatus` reference. |
 
 For drive mounting, `requiresPassword=true` indicates that the target remains
 locked. Supplying a password for an already-unlocked volume uses a normal mount
@@ -176,6 +183,15 @@ while visible and signed in. Tailscale is connected only when `BackendState` is
 and disconnected states are distinct; peer, address and account data are omitted.
 Battery percentage is null when unavailable; `present=false` means no battery.
 These indicators describe the host Mac, independently of the browser connection.
+
+The `/api/host-status` response shape is defined once, in
+[host-status.schema.json](../packages/contracts/host-status.schema.json) (JSON
+Schema 2020-12, `$defs` `HostStatus`, `Battery`, `Tailscale`, `ClaudeUsage`,
+`CodexUsage`, `UsageWindow`, `ModelUsageWindow` and `CodexUsageWindow`). The
+OpenAPI `HostStatus` component is a reference to it, and the tests validate real
+payloads in every battery, Tailscale, Claude and Codex state against it with the
+standard-library [contract_check.py](../contract_check.py). Objects allow
+additional properties, as elsewhere in the OpenAPI.
 
 `claude` summarizes Claude plan usage reported by Claude Code. Mac Control reads
 only the private `.runtime/claude-usage.json` file, written by `claude_usage.py`
@@ -360,7 +376,8 @@ For live activity generate a random viewer with `uuid.uuid4().hex`, poll
 
 The implementation is authoritative. When routes, validation, authorization or
 response semantics change, update this guide, `mac-control.openapi.json`,
-`mac-control-api.json` and both memory files together. Keep the first use case's
+`mac-control-api.json` and both memory files together, plus
+`host-status.schema.json` when the host-status shape changes. Keep the first use case's
 code references and behavior current. Notifier owns the existing exported bundle
 described in [the contract index](../packages/contracts/README.md); regenerate it
 in its source repository rather than overwriting it with the Mac Control API.

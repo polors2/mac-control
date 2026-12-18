@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Mac Control HTTP API",
-    "version": "1.5.0",
-    "description": "Documentation revision reviewed 2026-11-04 against this repository. All current /api/ GET/POST operations; not a negotiated runtime API version. The separate openapi.json documents Notifier /v1/ routes. Native helper response shapes are intentionally extensible."
+    "version": "1.6.0",
+    "description": "Documentation revision reviewed 2026-12-18 against this repository. All current /api/ GET/POST operations; not a negotiated runtime API version. The separate openapi.json documents Notifier /v1/ routes. Native helper response shapes are intentionally extensible."
   },
   "servers": [
     {
@@ -29,9 +29,11 @@
       "macControlSession": []
     }
   ],
-  "x-reviewed-on": "2026-11-04",
+  "x-reviewed-on": "2026-12-18",
   "x-implementation-sources": [
     "../../server.py",
+    "../../webcore.py",
+    "../../dashboard_api.py",
     "../../auth.py",
     "../../mac_control_bridge.py",
     "../../controls.py",
@@ -1962,6 +1964,49 @@
         }
       }
     },
+    "/api/host-status.schema.json": {
+      "get": {
+        "operationId": "getHostStatusSchema",
+        "tags": [
+          "Dashboard API"
+        ],
+        "summary": "Read the shared host-status JSON Schema",
+        "description": "Authenticated documentation; network and session checks apply. JSON Schema 2020-12 for the GET /api/host-status response, served to resolve the HostStatus reference.",
+        "responses": {
+          "200": {
+            "description": "Successful JSON response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or revoked session (loginRequired=true), or incorrect sign-in password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Source/Host/site/Origin rejection, or non-loopback setup.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ui": {
       "get": {
         "operationId": "getDashboardUI",
@@ -2827,273 +2872,7 @@
         "$ref": "mac-control-bridge.openapi.json#/components/schemas/BridgeResponse"
       },
       "HostStatus": {
-        "type": "object",
-        "required": [
-          "battery",
-          "tailscale",
-          "claude",
-          "codex"
-        ],
-        "properties": {
-          "battery": {
-            "type": "object",
-            "required": [
-              "available",
-              "present",
-              "percent",
-              "source",
-              "state"
-            ],
-            "properties": {
-              "available": {
-                "type": "boolean"
-              },
-              "present": {
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
-              "percent": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "minimum": 0,
-                "maximum": 100
-              },
-              "source": {
-                "enum": [
-                  "ac",
-                  "battery",
-                  "unknown"
-                ]
-              },
-              "state": {
-                "enum": [
-                  "charging",
-                  "charged",
-                  "discharging",
-                  "not-charging",
-                  "no-battery",
-                  "unknown",
-                  "unavailable"
-                ]
-              }
-            }
-          },
-          "tailscale": {
-            "type": "object",
-            "required": [
-              "state"
-            ],
-            "properties": {
-              "state": {
-                "enum": [
-                  "connected",
-                  "disconnected",
-                  "starting",
-                  "needs-login",
-                  "needs-approval",
-                  "not-installed",
-                  "unavailable"
-                ]
-              }
-            }
-          },
-          "claude": {
-            "type": "object",
-            "required": [
-              "state",
-              "updatedAt",
-              "fiveHour",
-              "sevenDay",
-              "modelWeekly"
-            ],
-            "description": "Claude plan usage as of the last Claude Code report (status line or usage check), not a live reading. Concurrent reports are merged so usage within a window never decreases.",
-            "properties": {
-              "state": {
-                "enum": [
-                  "available",
-                  "not-configured",
-                  "unavailable"
-                ],
-                "description": "not-configured: nothing has been written yet; unavailable: the usage file is unreadable or invalid."
-              },
-              "updatedAt": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "description": "Epoch seconds of the last update."
-              },
-              "fiveHour": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "required": [
-                  "usedPercent",
-                  "resetsAt"
-                ],
-                "properties": {
-                  "usedPercent": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 100,
-                    "description": "Percent of the window used, one decimal place."
-                  },
-                  "resetsAt": {
-                    "type": "integer",
-                    "description": "Epoch seconds when the window resets."
-                  }
-                },
-                "description": "Null when not reported or once resetsAt has passed."
-              },
-              "sevenDay": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "required": [
-                  "usedPercent",
-                  "resetsAt"
-                ],
-                "properties": {
-                  "usedPercent": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 100,
-                    "description": "Percent of the window used, one decimal place."
-                  },
-                  "resetsAt": {
-                    "type": "integer",
-                    "description": "Epoch seconds when the window resets."
-                  }
-                },
-                "description": "Null when not reported or once resetsAt has passed."
-              },
-              "modelWeekly": {
-                "type": "array",
-                "maxItems": 4,
-                "description": "Per-model weekly windows from the Claude Code usage check (for example Fable). Expired entries are omitted.",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "name",
-                    "usedPercent",
-                    "resetsAt"
-                  ],
-                  "properties": {
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 40,
-                      "description": "Server-supplied model label, e.g. Fable."
-                    },
-                    "usedPercent": {
-                      "type": "number",
-                      "minimum": 0,
-                      "maximum": 100
-                    },
-                    "resetsAt": {
-                      "type": "integer",
-                      "description": "Epoch seconds when the window resets."
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "codex": {
-            "type": "object",
-            "required": [
-              "state",
-              "updatedAt",
-              "primary",
-              "secondary"
-            ],
-            "description": "Codex plan quota windows from a background local app-server account/rateLimits/read request. Latest successful reading retained in memory on failure; no credentials or account details returned.",
-            "properties": {
-              "state": {
-                "enum": [
-                  "available",
-                  "checking",
-                  "not-configured",
-                  "unavailable"
-                ],
-                "description": "checking before the first check; not-configured if the Codex CLI is absent; unavailable if no successful reading exists."
-              },
-              "updatedAt": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "description": "Epoch seconds of the last successful update."
-              },
-              "primary": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "required": [
-                  "usedPercent",
-                  "resetsAt",
-                  "windowMinutes"
-                ],
-                "properties": {
-                  "usedPercent": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 100,
-                    "description": "Percent of the window used, one decimal place."
-                  },
-                  "resetsAt": {
-                    "type": "integer",
-                    "description": "Epoch seconds when the window resets."
-                  },
-                  "windowMinutes": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 525600,
-                    "description": "Reported quota window duration in minutes."
-                  }
-                },
-                "description": "Null when not reported or once resetsAt has passed."
-              },
-              "secondary": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "required": [
-                  "usedPercent",
-                  "resetsAt",
-                  "windowMinutes"
-                ],
-                "properties": {
-                  "usedPercent": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 100,
-                    "description": "Percent of the window used, one decimal place."
-                  },
-                  "resetsAt": {
-                    "type": "integer",
-                    "description": "Epoch seconds when the window resets."
-                  },
-                  "windowMinutes": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 525600,
-                    "description": "Reported quota window duration in minutes."
-                  }
-                },
-                "description": "Null when not reported or once resetsAt has passed."
-              }
-            }
-          }
-        }
+        "$ref": "host-status.schema.json#/$defs/HostStatus"
       },
       "RawPowerSample": {
         "type": "object",

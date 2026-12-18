@@ -328,14 +328,52 @@ Private `.runtime/power.sqlite3` (0600 inside 0700 `.runtime`) retains 24 hours 
 ## Shared core portability
 
 The shared modules (`auth`, `persistence`, `tailscale_serve`, `metrics`, `power`,
-`controls`, `brightness`, `drives`, `host_status`, `claude_usage`, `codex_usage`)
-are also imported unchanged by a downstream Windows port that pins this repository
-as a git submodule. Keep them standard-library only and Python 3.9-compatible (the
-Command Line Tools interpreter): no `match`, no runtime `X | Y` annotations without
+`controls`, `brightness`, `drives`, `host_status`, `claude_usage`, `codex_usage`,
+`webcore`, `dashboard_api`, `contract_check`) are also imported unchanged by a
+downstream Windows port that pins this repository as a git submodule. Keep them
+standard-library only and Python 3.9-compatible (the Command Line Tools
+interpreter): no `match`, no runtime `X | Y` annotations without
 `from __future__ import annotations`, no parenthesized multi-item `with`, no
-`zip(strict=)`. Platform seams must keep macOS defaults identical: the exclusive
-lock, the `.exe` CLI candidates, `CREATE_NO_WINDOW` (0 on POSIX), the `HostStatus`
-reader and candidate arguments, and the NVIDIA keys described above.
+`zip(strict=)`; `test_python_compat.py` checks this. Platform seams must keep
+macOS defaults identical: the exclusive lock, the `.exe` CLI candidates,
+`CREATE_NO_WINDOW` (0 on POSIX), the `HostStatus` reader and candidate
+arguments, and the NVIDIA keys described above.
+
+HTTP module map:
+
+- `webcore.py` is the shared HTTP, security and session core.
+  `DashboardHandler(BaseHTTPRequestHandler)` holds the source, Host, forwarding,
+  Origin and `Sec-Fetch-Site` checks, the rejected-POST drain, the 4096-byte JSON
+  body check, security headers, request logging, cookies and sessions, and
+  table dispatch. A product sets `server_version`, `cookie_name`, `setup_error`,
+  `static_files` (`'/path'` → `(Path, mime)`; HTML is rendered for the Serve
+  prefix only when proxied) and `routes` (`(method, path)` → `Route(handler,
+  session)`), and implements `site()` (a `Site` of auth store, allowed hosts,
+  port, Serve config, sign-in attempts and their lock) and `services()`. GET
+  checks the network, then the route (session first when required), then static
+  files, else 404 JSON. POST checks the network (draining a rejected body), then
+  the body (400), then the route; an unknown POST path needs a session before its
+  404. The standard handlers are `session_status`, `login` (sign-in and
+  loopback-only first setup, 8 failures a minute per source) and `logout`.
+- `dashboard_api.py` holds the endpoint handlers both products share: host
+  status, power, stats (with lease, history, status and leave), presets, state,
+  control, toggle, media, drives, docs and contract files, plus
+  `hardware_state()`, which normalizes control state. Each handler keeps its own
+  error handling; there is no catch-all, so an uncaught error still ends the
+  connection without a response.
+- `server.py` keeps Mac Control's route table (`ROUTES`, every `/api` path),
+  the `mac_control` cookie, the `MacControl` Server header that `service.py`
+  checks, the static file list, and the Mac-only handlers (graphics, fans,
+  inputs, connection, file activity). `Handler.site()` and `Handler.services()`
+  read the module globals on every request.
+- `contract_check.py` is a standard-library JSON Schema subset validator used by
+  conformance tests; the server does not import it.
+- `packages/contracts/host-status.schema.json` is the single host-status
+  contract (see the API guide).
+
+`test_http_characterization.py` pins the HTTP behaviour (status codes, messages,
+headers, check order and cookie attributes) that the extraction had to keep;
+`test_webcore.py` drives the core through a minimal second product.
 
 ## Local access boundary
 
@@ -396,7 +434,7 @@ See the [mbp15 runbook](machines/mbp15.md) for publication and removal commands.
 
 ## Dashboard API coverage and in-app documentation
 
-Documentation revision 1.5.0 describes 32 GET/POST operations. Fan and graphics
+Documentation revision 1.6.0 describes 33 GET/POST operations. Fan and graphics
 status have direct GET endpoints. StatsMonitor.snapshot accepts no viewer for
 passive history without waking or leasing the sampler. PowerLog.raw_samples
 returns stored observations without chart buckets under the existing monitor
@@ -415,7 +453,7 @@ The DOM renderer uses text nodes instead of innerHTML; repository-relative
 references are descriptive text, HTTP(S) links open with noopener/noreferrer.
 Native modal focus, Escape, close and backdrop dismissal are preserved; tables
 scroll within the modal. /api/ui serves dashboard-ui.json, and /api/openapi.json
-plus its bridge reference serve only explicitly allowed contract files, never
-arbitrary paths. All existing authentication, no-store and network checks apply.
+plus its bridge and host-status schema references serve only explicitly allowed
+contract files, never arbitrary paths. All existing authentication, no-store and network checks apply.
 The HTML links and API calls preserve Tailscale Serve's configured prefix.
 Update both guides, local contracts, UI map and both memory companions together.
