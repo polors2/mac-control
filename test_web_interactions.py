@@ -73,11 +73,27 @@ class WebInteractionTests(unittest.TestCase):
           const document={body:{dataset:{panel:'controls'}},querySelectorAll:()=>[button]};
           const $=selector=>selector==='main' ? main:selector==='.panel-tabs' ? tabs:{setAttribute(){}};
           const matchMedia=()=>({matches:true});
+          const getComputedStyle=()=>({overflowY:'auto'});
         ''' + 'function selectPanel(' + source + '''
           selectPanel('inputs',true);
           JSON.stringify({scroll:main.scrollTop,panel:document.body.dataset.panel,focusOptions});
         '''
         self.assertEqual(self.evaluate(script), {'scroll': 520, 'panel': 'inputs', 'focusOptions': {'preventScroll': True}})
+
+    def test_short_landscape_tab_switch_scrolls_the_page(self):
+        source = (self.web / 'app.js').read_text().split('function selectPanel(')[1].split('function sizeMobilePanels')[0]
+        script = '''
+          const main={scrollTop:0}, page={scrollTop:900}, tabs={getBoundingClientRect:()=>({top:document.body.dataset.panel==='cooling' ? 30:0})};
+          const button={dataset:{panel:'cooling'},setAttribute(){},focus(){}};
+          const document={body:{dataset:{panel:'controls'}},querySelectorAll:()=>[button],scrollingElement:page};
+          const $=selector=>selector==='main' ? main:selector==='.panel-tabs' ? tabs:{setAttribute(){}};
+          const matchMedia=()=>({matches:true});
+          const getComputedStyle=element=>({overflowY:element===main ? 'visible':'auto'});
+        ''' + 'function selectPanel(' + source + '''
+          selectPanel('cooling');
+          JSON.stringify({page:page.scrollTop,main:main.scrollTop,panel:document.body.dataset.panel});
+        '''
+        self.assertEqual(self.evaluate(script), {'page': 930, 'main': 0, 'panel': 'cooling'})
 
     def test_every_frontend_script_parses(self):
         scripts = {path.name: path.read_text() for path in self.web.glob('*.js')}

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "documentation_revision": "1.5.0",
-  "last_reviewed": "2026-11-18",
+  "last_reviewed": "2026-12-18",
   "human_readable_companion": "docs/UI.md",
   "api_contract": "/api/openapi.json",
   "guides": "/api/docs",
@@ -224,6 +224,17 @@
       "min_width_px": 1101,
       "panels": "two_columns"
     },
-    "quota_group": "wraps_when_needed"
+    "quota_group": "wraps_when_needed",
+    "short_landscape": {
+      "orientation": "landscape",
+      "max_width_px": 1100,
+      "max_height_px": 700,
+      "scroll_container": "document",
+      "header": "scrolls_away",
+      "section_tabs": "sticky",
+      "phone_width_activity_columns": 3,
+      "phone_width_tab_rows": 1
+    },
+    "text_size_adjust": "100%"
   }
 }

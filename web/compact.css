@@ -631,3 +631,20 @@ body.control-center{background:#edf2ef}
   .control-center .backlight-row{grid-template-columns:minmax(0,1fr) 132px}
   .control-center .auto-panel{flex-direction:column}
 }
+
+/* iOS keeps text at its set size when the phone turns to landscape. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+
+/* Short landscape screens (a phone on its side, iPhone Duo folded or open): the
+   page scrolls as a whole, so the header scrolls away instead of holding a third
+   of the height, Safari can minimise its bars, and the section tabs stay sticky. */
+@media(orientation:landscape) and (max-height:700px) and (max-width:1100px){
+  body.control-center{height:auto;min-height:100dvh;overflow:visible}
+  .control-center .app-shell{height:auto;min-height:100dvh}
+  .control-center main{flex:1 0 auto;overflow:visible;overflow-anchor:none}
+}
+@media(orientation:landscape) and (max-height:700px) and (max-width:700px){
+  .control-center .stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .control-center .network-stat{grid-column:span 2}
+  .control-center .panel-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+}

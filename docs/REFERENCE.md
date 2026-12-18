@@ -350,6 +350,18 @@ panels stack in a single column with every section visible. Above 1100px the
 panels use two columns; at 700px and below the existing section tabs apply.
 Quota pills can wrap within their group on very narrow screens.
 
+Landscape viewports up to 1100px wide and 700px tall (a phone on its side;
+iPhone Duo folded, about 678x466, or open, about 951x669 CSS px) make the
+document the scroll container instead of `main`, so the header scrolls away,
+Safari can minimise its bars, and the sticky section tabs pin to the viewport.
+`scrollRegion()` in `web/app.js` picks whichever element scrolls, so tab
+switches keep the tabs in place and the minimum panel height follows the
+visible height in both modes. At 700px wide and below, landscape also uses
+three activity columns and one row of four tabs. The mode is orientation-gated
+because portrait heights near 700px change as Safari's bars collapse, which
+would flip layouts mid-scroll. `-webkit-text-size-adjust:100%` stops iOS from
+enlarging text in landscape.
+
 Panel stacks use content-sized cards. Target/Constant controls and additional drives expand their own stack as needed. SVG chart coordinates match each rendered chart size, so axis labels keep their 14px display size in both overview cards and expanded dialogs. Resizing redraws the charts. The activity grid uses five, three, or two columns; power charts become full-width cards on mobile. Dialog copy, daily tables, helper instructions, and file-transfer progress use the same readable type scale.
 
 Encrypted APFS volumes can be unlocked from the password dialog. Passwords are passed through stdin to the fixed native USB helper and macOS diskutil, never argv or saved state. Both layers validate eligible external USB identity before unlock; line breaks/NUL/oversize inputs are rejected. APFS lock metadata is read only for unmounted candidates. Mounting targets eligible volumes instead of the synthetic APFS container. Locked saved selections wait for manual password entry rather than repeatedly attempting unlock at startup. UI retry/success/field-clearing flows are tested against simulated encrypted volumes; connected user drives were left mounted throughout validation.

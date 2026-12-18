@@ -16,6 +16,10 @@ the Controls, Inputs, Fans & temps and USB drives panels. Tablet widths
 with every section visible. Above 1100px, panels sit side by side. At 700px
 and below, panel tabs are sticky and switch the visible section without moving
 the tabs. Quota pills can wrap within their group when space is limited.
+On short landscape screens (up to 1100px wide and 700px tall, such as a phone
+on its side or an iPhone Duo folded or open), the whole page scrolls so the
+header scrolls away while the section tabs stay pinned; at phone widths,
+landscape uses three activity columns and one row of tabs.
 The connection label is hidden on small screens to leave room for actions; the
 ? remains available beside Network.
 
