@@ -1,15 +1,18 @@
 """Exercise the actual frontend selector with macOS's built-in JavaScriptCore."""
 import ctypes as C
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
 
-@unittest.skipUnless(sys.platform=='darwin','JavaScriptCore is supplied by macOS')
+JSC_LIBRARY=os.environ.get('MAC_CONTROL_JSC_LIBRARY') or '/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore'
+
+@unittest.skipUnless(sys.platform=='darwin' or os.environ.get('MAC_CONTROL_JSC_LIBRARY'),'JavaScriptCore is supplied by macOS or MAC_CONTROL_JSC_LIBRARY')
 class CopyProgressTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.js=C.CDLL('/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore')
+        cls.js=C.CDLL(JSC_LIBRARY)
         signatures={
             'JSGlobalContextCreate':([C.c_void_p],C.c_void_p),
             'JSGlobalContextRelease':([C.c_void_p],None),
