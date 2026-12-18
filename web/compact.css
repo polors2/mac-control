@@ -612,3 +612,22 @@ body.control-center{background:#edf2ef}
 .control-center .claude-window:has(.usage-reset:not([hidden])){display:grid;grid-template-columns:auto auto auto;column-gap:7px;row-gap:2px}
 .control-center .usage-reset{grid-column:1/-1;justify-self:end;color:#5e6d63;font-size:10px;font-variant-numeric:tabular-nums;line-height:1.2}
 @media(max-width:1600px){.control-center .claude-window:has(.usage-reset:not([hidden])){grid-template-columns:auto auto;column-gap:5px}}
+
+/* Tablets need room for readable cards in either orientation. */
+.control-center .topbar-modes{min-width:0}
+.control-center .usage-limits{min-width:0;max-width:100%;flex-wrap:wrap}
+@media(min-width:701px) and (max-width:1100px){
+  .control-center .topbar{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand actions" "modes modes";gap:12px 20px;flex-shrink:0}
+  .control-center .brand{grid-area:brand}
+  .control-center .header-actions{grid-area:actions}
+  .control-center .topbar-modes{grid-area:modes;gap:12px}
+  .control-center .stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .control-center .network-stat{grid-column:span 2}
+  .control-center .network-values{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+  .control-center .network-values>div{display:block;text-align:left}
+  .control-center .network-values strong{display:block;font-size:22px;margin-top:4px}
+  .control-center .network-values>div:last-child .network-direction{justify-content:flex-start}
+  .control-center .dashboard-panels{grid-template-columns:minmax(0,1fr)}
+  .control-center .backlight-row{grid-template-columns:minmax(0,1fr) 132px}
+  .control-center .auto-panel{flex-direction:column}
+}

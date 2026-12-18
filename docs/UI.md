@@ -11,8 +11,11 @@ documentation. The same files live in the repository.
 The dashboard uses a pale background, green status accents, bordered cards and
 large numeric readings. Related controls live together: graphics and quota
 windows in the header, host status below it, activity and energy charts above
-the Controls, Inputs, Fans & temps and USB drives panels. On small screens the
-panel tabs are sticky and switch the visible section without moving the tabs.
+the Controls, Inputs, Fans & temps and USB drives panels. Tablet widths
+(701–1100px) use a two-row header, three activity columns and stacked panels
+with every section visible. Above 1100px, panels sit side by side. At 700px
+and below, panel tabs are sticky and switch the visible section without moving
+the tabs. Quota pills can wrap within their group when space is limited.
 The connection label is hidden on small screens to leave room for actions; the
 ? remains available beside Network.
 

@@ -5,7 +5,7 @@ Provider-neutral project memory for humans and AI agents. Read this file and
 Both files describe the same durable knowledge. They are plain UTF-8 Markdown
 and JSON, with no provider-specific tooling or dependencies.
 
-Format version: `1`. Last reviewed: `2026-11-05`.
+Format version: `1`. Last reviewed: `2026-11-18`.
 
 ## How to maintain this memory
 
@@ -190,14 +190,17 @@ Sources: [claude_usage.py](claude_usage.py), [host_status.py](host_status.py), [
 
 ## dashboard-interactions — Stable mobile tabs and chart inspection
 
-Kind: `project`. Last reviewed: `2026-11-03`.
+Kind: `project`. Last reviewed: `2026-11-18`.
 
 Mobile section buttons preserve their screen position, and charts support sample inspection.
 
 - Mobile uses sticky tabs, content-sized panes and a viewport-sized minimum workspace; tab focus and section switching preserve scroll position. USB cards retain DOM identity across polls.
 - Overview, expanded and daily energy charts support mouse hover, tap and keyboard inspection with Manila time and units. Values come from recorded samples; missing samples are not interpolated. Expand icons have separate 44px targets.
+- Tablet widths (701–1100px) use a two-row header, three activity columns (Network spans two), and stacked dashboard panels with all sections visible. Above 1100px panels use two columns; at 700px and below sticky section tabs apply. Quota pills wrap within their group when needed.
 
-Sources: [web/app.js](web/app.js), [web/compact.css](web/compact.css), [web/chart-inspector.js](web/chart-inspector.js), [web/stats.js](web/stats.js), [web/power.js](web/power.js), [web/drives.js](web/drives.js), [test_web_interactions.py](test_web_interactions.py).
+Sources: [web/app.js](web/app.js), [web/compact.css](web/compact.css), [web/chart-inspector.js](web/chart-inspector.js), [web/stats.js](web/stats.js), [web/power.js](web/power.js), [web/drives.js](web/drives.js), [test_web_interactions.py](test_web_interactions.py), [README.md](README.md),
+[docs/UI.md](docs/UI.md), [docs/REFERENCE.md](docs/REFERENCE.md),
+[packages/contracts/dashboard-ui.json](packages/contracts/dashboard-ui.json).
 
 ## encrypted-drive-mounting — Separate password unlock from normal mounting
 

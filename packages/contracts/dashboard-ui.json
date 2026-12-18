@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "documentation_revision": "1.5.0",
-  "last_reviewed": "2026-11-04",
+  "last_reviewed": "2026-11-18",
   "human_readable_companion": "docs/UI.md",
   "api_contract": "/api/openapi.json",
   "guides": "/api/docs",
@@ -206,5 +206,24 @@
         }
       ]
     }
-  ]
+  ],
+  "browser_layout": {
+    "phone": {
+      "max_width_px": 700,
+      "navigation": "sticky_section_tabs"
+    },
+    "tablet": {
+      "min_width_px": 701,
+      "max_width_px": 1100,
+      "header": "two_rows_brand_actions_then_graphics_quotas",
+      "activity_columns": 3,
+      "network_column_span": 2,
+      "panels": "single_column_all_sections_visible"
+    },
+    "desktop": {
+      "min_width_px": 1101,
+      "panels": "two_columns"
+    },
+    "quota_group": "wraps_when_needed"
+  }
 }
