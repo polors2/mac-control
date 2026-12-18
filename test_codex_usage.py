@@ -1,9 +1,13 @@
 """Codex quota parsing, read-only RPC and shared cache regressions."""
 import io
 import json
+import os
+from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import Mock, patch
+
+import codex_usage
 
 from codex_usage import MAX_PROBE_OUTPUT, ProbeError, UsageProbe, parse_usage, query_usage
 
@@ -102,6 +106,42 @@ class CodexUsageTests(unittest.TestCase):
                     patch('codex_usage.sys.stderr', new=io.StringIO()):
                 probe.run()
             self.assertEqual(probe.snapshot(), {'state': expected, 'updatedAt': None, 'primary': None, 'secondary': None})
+
+
+class FindCodexWindowsCandidateTests(unittest.TestCase):
+    local = r'C:\Users\user\AppData\Local'
+
+    def find(self, existing, which=None, local=None):
+        existing, checked = {str(path) for path in existing}, []
+
+        def isfile(path):
+            checked.append(str(path))
+            return str(path) in existing
+
+        with patch.dict(os.environ), patch('codex_usage.os.path.isfile', side_effect=isfile), \
+                patch('codex_usage.os.access', return_value=True), \
+                patch('codex_usage.shutil.which', return_value=which):
+            os.environ.pop('LOCALAPPDATA', None)
+            if local is not None:
+                os.environ['LOCALAPPDATA'] = local
+            return codex_usage.find_codex(), checked
+
+    def windows_path(self):
+        return Path(self.local) / 'Programs' / 'OpenAI' / 'Codex' / 'bin' / 'codex.exe'
+
+    def test_find_codex_windows_candidate_from_localappdata(self):
+        found, checked = self.find([self.windows_path()], local=self.local)
+        self.assertEqual(found, str(self.windows_path()))
+        self.assertEqual(checked[-1], str(self.windows_path()))  # Checked last.
+
+    def test_windows_candidate_is_last_and_absent_without_localappdata(self):
+        found, _ = self.find(['/usr/local/bin/codex', self.windows_path()], local=self.local)
+        self.assertEqual(found, '/usr/local/bin/codex')
+        found, _ = self.find([self.windows_path(), '/on/path/codex'], which='/on/path/codex', local=self.local)
+        self.assertEqual(found, '/on/path/codex')
+        found, checked = self.find([self.windows_path()])
+        self.assertIsNone(found)
+        self.assertFalse(any(path.endswith('codex.exe') for path in checked))
 
 
 if __name__ == '__main__':

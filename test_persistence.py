@@ -1,13 +1,19 @@
 import copy
 import json
+import os
 from pathlib import Path
+import stat
+import sys
 import tempfile
+import threading
+import time
 import unittest
 
 from controls import ControlManager
 from drives import DriveManager
 from fans import FanController
 from persistence import StartupRestore
+from persistence import exclusive_lock
 from test_controls_metrics import FakeMac
 
 UUID = '11111111-1111-4111-8111-111111111111'
@@ -229,6 +235,61 @@ class StartupRetryTests(unittest.TestCase):
         worker.start(); worker.thread.join(timeout=1)
         self.assertEqual(len(calls), 2)
         self.assertFalse(worker.thread.is_alive())
+
+
+class ExclusiveLockTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / 'usage.lock'
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_two_threads_serialize(self):
+        events, first_in, release = [], threading.Event(), threading.Event()
+
+        def first():
+            with exclusive_lock(self.path):
+                events.append('first-in')
+                first_in.set()
+                release.wait(15)
+                events.append('first-out')
+
+        def second():
+            with exclusive_lock(self.path):
+                events.append('second-in')
+
+        one = threading.Thread(target=first, daemon=True)
+        one.start()
+        self.assertTrue(first_in.wait(15))
+        two = threading.Thread(target=second, daemon=True)
+        two.start()
+        time.sleep(0.3)
+        self.assertEqual(events, ['first-in'])  # The second holder is still waiting.
+        release.set()
+        one.join(15)
+        two.join(15)
+        self.assertFalse(two.is_alive())
+        self.assertEqual(events, ['first-in', 'first-out', 'second-in'])
+
+    def test_lock_is_released_when_the_block_raises(self):
+        with self.assertRaises(ValueError):
+            with exclusive_lock(self.path):
+                raise ValueError('boom')
+        started = time.monotonic()
+        with exclusive_lock(self.path):
+            pass
+        self.assertLess(time.monotonic() - started, 2)
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX file modes')
+    def test_posix_lock_file_is_private(self):
+        previous = os.umask(0o022)
+        try:
+            with exclusive_lock(self.path):
+                pass
+        finally:
+            os.umask(previous)
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
 
 
 if __name__ == '__main__': unittest.main()

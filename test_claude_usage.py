@@ -276,5 +276,30 @@ class ClaudeUsageTests(unittest.TestCase):
             self.assertEqual(unconfigured.snapshot()['claude']['state'], 'not-configured')
 
 
+class FindClaudeWindowsCandidateTests(unittest.TestCase):
+    home = Path('/home/user')
+
+    def find(self, existing, which=None):
+        existing = {str(path) for path in existing}
+        with patch('claude_usage.Path.home', return_value=self.home), \
+                patch('claude_usage.os.path.isfile', side_effect=lambda path: str(path) in existing), \
+                patch('claude_usage.os.access', return_value=True), \
+                patch('claude_usage.shutil.which', return_value=which):
+            return claude_usage.find_claude()
+
+    def test_find_claude_windows_candidate(self):
+        exe = self.home / '.local' / 'bin' / 'claude.exe'
+        self.assertEqual(self.find([exe], which='/on/path/claude'), str(exe))
+
+    def test_windows_candidate_comes_after_existing_candidates_and_before_path(self):
+        exe = self.home / '.local' / 'bin' / 'claude.exe'
+        for earlier in (self.home / '.local' / 'bin' / 'claude', Path('/opt/homebrew/bin/claude'),
+                        Path('/usr/local/bin/claude'), self.home / '.claude' / 'local' / 'claude'):
+            with self.subTest(earlier=str(earlier)):
+                self.assertEqual(self.find([earlier, exe]), str(earlier))
+        self.assertEqual(self.find(['/on/path/claude'], which='/on/path/claude'), '/on/path/claude')
+        self.assertIsNone(self.find([]))
+
+
 if __name__ == '__main__':
     unittest.main()

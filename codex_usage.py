@@ -24,10 +24,14 @@ class ProbeError(Exception):
 
 
 def find_codex():
-    for candidate in (shutil.which('codex'),
-                      '/Applications/Codex.app/Contents/Resources/codex',
-                      '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
-                      Path.home() / '.local/bin/codex', '/opt/homebrew/bin/codex', '/usr/local/bin/codex'):
+    candidates = [shutil.which('codex'),
+                  '/Applications/Codex.app/Contents/Resources/codex',
+                  '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
+                  Path.home() / '.local/bin/codex', '/opt/homebrew/bin/codex', '/usr/local/bin/codex']
+    if os.environ.get('LOCALAPPDATA'):
+        # The Windows Codex app's CLI; LOCALAPPDATA is never set on macOS.
+        candidates.append(Path(os.environ['LOCALAPPDATA']) / 'Programs' / 'OpenAI' / 'Codex' / 'bin' / 'codex.exe')
+    for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return str(candidate)
     return None
@@ -53,7 +57,8 @@ def parse_usage(response):
 def query_usage(binary, timeout=PROBE_TIMEOUT_SECONDS):
     """Bounded stdio RPC handshake followed by account/rateLimits/read only."""
     process = subprocess.Popen([binary, 'app-server', '--listen', 'stdio://'], cwd=Path.home(),
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     timer = threading.Timer(timeout, process.kill)
     timer.start()
 

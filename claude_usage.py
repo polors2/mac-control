@@ -14,7 +14,6 @@ Both write only usage windows to a private runtime file. Prompts, paths, session
 IDs, spend and credentials are never stored.
 """
 from datetime import datetime
-import fcntl
 import json
 import math
 import os
@@ -25,7 +24,7 @@ import sys
 import threading
 import time
 
-from persistence import write_settings
+from persistence import exclusive_lock, write_settings
 
 USAGE_FILE = Path(__file__).resolve().parent / '.runtime' / 'claude-usage.json'
 WINDOWS = (('five_hour', 'fiveHour', '5h'), ('seven_day', 'sevenDay', '7d'))
@@ -118,9 +117,7 @@ def record(windows, models=None, path=None, now=None):
     """Merge windows into the usage file. models=None keeps the stored per-model windows."""
     path = Path(path or USAGE_FILE)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock = os.open(path.with_suffix('.lock'), os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with exclusive_lock(path.with_suffix('.lock')):
         try:
             stored = read_stored(path) or {}
         except (OSError, ValueError):
@@ -131,8 +128,6 @@ def record(windows, models=None, path=None, now=None):
         merged['modelWeekly'] = stored.get('modelWeekly', []) if models is None else models[:MAX_MODELS]
         write_settings(path, merged)
         return merged
-    finally:
-        os.close(lock)
 
 
 def relay(payload, path=None, now=None):
@@ -178,8 +173,10 @@ def parse_probe(response):
 
 def find_claude():
     home = Path.home()
+    # claude.exe is the Windows native installer's location; it never exists on macOS.
     for candidate in (home / '.local' / 'bin' / 'claude', Path('/opt/homebrew/bin/claude'),
-                      Path('/usr/local/bin/claude'), home / '.claude' / 'local' / 'claude', shutil.which('claude')):
+                      Path('/usr/local/bin/claude'), home / '.claude' / 'local' / 'claude',
+                      home / '.local' / 'bin' / 'claude.exe', shutil.which('claude')):
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return str(candidate)
     return None
@@ -192,7 +189,8 @@ def query_usage(binary, timeout=PROBE_TIMEOUT_SECONDS):
                '--no-session-persistence', '--strict-mcp-config', '--setting-sources', '']
     process = subprocess.Popen(command, cwd=Path.home(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace',
-                               env={**os.environ, 'DISABLE_AUTOUPDATER': '1'})
+                               env={**os.environ, 'DISABLE_AUTOUPDATER': '1'},
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     timed_out = threading.Event()
 
     def expire():

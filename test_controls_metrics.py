@@ -181,5 +181,54 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(result['amdGpu'], 81)
 
 
+class NvidiaMetricsTests(unittest.TestCase):
+    MAC_KEYS = {'time', 'cpu', 'ram', 'memory', 'gpu', 'gpuName', 'gpuReporting', 'gpuDetected',
+                'intelGpu', 'amdGpu', 'intelGpuInfo', 'amdGpuInfo', 'download', 'upload', 'interfaces', 'gpus',
+                'cpuTemperature', 'gpuTemperature', 'intelTemperature', 'amdTemperature', 'fans', 'fanMode'}
+
+    def sample(self, gpus):
+        return {'time': 100, 'monotonic': 1, 'cpuTicks': [100, 20, 300, 0],
+                'interfaces': {'en0': {'received': 1000, 'sent': 2000}}, 'gpus': gpus}
+
+    def test_nvidia_gpu_is_reported_alongside_intel(self):
+        nvidia = {'id': 'luid_0x2', 'vendor': 'nvidia', 'name': 'NVIDIA GeForce RTX 3070', 'state': 'active',
+                  'percent': 37, 'temperature': 51, 'powerWatts': 48.5}
+        current = self.sample([{'id': 'luid_0x1', 'vendor': 'intel', 'name': 'Intel(R) UHD Graphics 630', 'percent': 4},
+                               nvidia])
+        current['nvidiaTemperature'] = {'celsius': 51, 'key': 'nvml', 'label': 'NVIDIA GPU'}
+        result = sample_delta(None, current)
+        self.assertEqual(result['nvidiaGpu'], 37)
+        self.assertEqual(result['nvidiaGpuInfo'], nvidia)
+        self.assertEqual(result['nvidiaTemperature']['celsius'], 51)
+        self.assertEqual(result['intelGpu'], 4)
+        self.assertIsNone(result['amdGpu'])
+        self.assertEqual(result['gpu'], 37)
+
+    def test_nvidia_is_detected_by_name_and_missing_counter_stays_null(self):
+        result = sample_delta(None, self.sample([{'id': 'gpu', 'name': 'NVIDIA GeForce RTX 3070', 'percent': None}]))
+        self.assertIn('nvidiaGpu', result)
+        self.assertIsNone(result['nvidiaGpu'])
+        self.assertEqual(result['nvidiaGpuInfo']['name'], 'NVIDIA GeForce RTX 3070')
+        self.assertNotIn('nvidiaTemperature', result)
+
+    def test_no_nvidia_keys_without_an_nvidia_gpu(self):
+        for gpus in ([], [{'id': 'intel', 'vendor': 'intel', 'name': 'Intel HD Graphics 630', 'percent': 23},
+                          {'id': 'amd', 'vendor': 'amd', 'name': 'Radeon Pro 560', 'state': 'sleeping', 'percent': 0}]):
+            with self.subTest(gpus=len(gpus)):
+                current = self.sample(gpus)
+                current['intelTemperature'] = {'celsius': 55, 'label': 'Intel GPU'}
+                result = sample_delta(None, current)
+                self.assertEqual(set(result), self.MAC_KEYS)
+                self.assertEqual(list(result)[-2:], ['fans', 'fanMode'])
+
+    def test_nvidia_temperature_is_passed_through_only_when_reported(self):
+        current = self.sample([])
+        current['nvidiaTemperature'] = None
+        result = sample_delta(None, current)
+        self.assertIn('nvidiaTemperature', result)
+        self.assertIsNone(result['nvidiaTemperature'])
+        self.assertNotIn('nvidiaGpu', result)
+
+
 if __name__ == '__main__':
     unittest.main()
