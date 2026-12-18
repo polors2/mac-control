@@ -503,6 +503,45 @@ class WebInteractionTests(unittest.TestCase):
             scripts=('app.js', 'chart-inspector.js', 'stats.js'))
         self.assertEqual(result, {'fanUi': False, 'fanData': True, 'readings': None, 'setup': None})
 
+    def test_render_dispatches_dashboard_state_with_the_current_state(self):
+        readouts = ['''
+          globalThis.stateEvents=()=>fakeEvents.filter(event=>event.type==='dashboard:state');
+          // A listener sees the page already rendered from the state it receives.
+          globalThis.rendered=[];
+          document.addEventListener('dashboard:state',event=>rendered.push([event.detail,$('#brightness-value').textContent]));
+          globalThis.observed={beforeFirst:stateEvents().map(event=>[event instanceof CustomEvent,event.detail])};
+          globalThis.marks={polled:{capabilities:{brightness:true,keyboard:true,volume:true,mute:true,displaySleep:true},
+            brightness:60,keyboard:40,volume:30,muted:false}};
+          fakeResponses['GET /api/presets']={presets:{}};
+          fakeResponses['GET /api/state']=marks.polled;
+          authenticated=true;marks.seen=stateEvents().length;
+          refresh(true);
+          JSON.stringify(true);
+        ''', '''
+          const afterPoll=stateEvents().slice(marks.seen);
+          observed.poll={count:afterPoll.length,current:afterPoll.at(-1).detail===marks.polled&&state===marks.polled,
+            requests:fakeRequests.filter(request=>request.url==='/api/state').length,rendered:rendered.at(-1)[1]};
+          marks.applied={...marks.polled,brightness:40};
+          fakeResponses['POST /api/control']=marks.applied;
+          marks.seen=stateEvents().length;
+          enqueue('brightness',40,true);fakeRunTimers(0);
+          JSON.stringify(true);
+        ''', '''
+          const afterControl=stateEvents().slice(marks.seen);
+          observed.control={current:afterControl.at(-1).detail===marks.applied&&state===marks.applied,
+            onlyRealStates:afterControl.every(event=>event.detail===marks.polled||event.detail===marks.applied),
+            brightness:afterControl.at(-1).detail.brightness,rendered:rendered.at(-1)[1],
+            stateRequests:fakeRequests.filter(request=>request.url==='/api/state').length};
+          JSON.stringify(observed);
+        ''']
+        result = self.evaluate_page(readouts, scripts=('app.js',))
+        # start() renders once before any state is read, so the first event carries null.
+        self.assertEqual(result['beforeFirst'], [[True, None]])
+        self.assertEqual(result['poll'], {'count': 1, 'current': True, 'requests': 1, 'rendered': 60})
+        # The control response is the new state; the event carries it without another /api/state read.
+        self.assertEqual(result['control'], {'current': True, 'onlyRealStates': True, 'brightness': 40, 'rendered': 40,
+                                             'stateRequests': 1})
+
 
 PRODUCT_SCRIPTS = ('app.js', 'chart-inspector.js', 'stats.js', 'power.js', 'host-status.js', 'drives.js', 'guide.js')
 # A product page without the graphics toggle, keyboard backlight, media help, fan controls or AMD card.

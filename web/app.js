@@ -177,6 +177,7 @@ function render() {
   $('#logout').disabled = busy || pending.size > 0;
   $('#sync-label').textContent = !online ? (authenticated ? dashboardCopy('syncWaiting', 'WAITING FOR YOUR MAC'):'SIGN IN TO GET STARTED') : busy || pending.size ? 'APPLYING YOUR CHANGES':dashboardCopy('syncDone', 'IN SYNC WITH YOUR MAC');
   $('#footer-status').textContent = online ? dashboardCopy('footerOnline', 'LOCAL FIRST. ALWAYS.'):dashboardCopy('footerOffline', 'WAITING FOR A LOCAL CONNECTION');
+  document.dispatchEvent(new CustomEvent('dashboard:state',{detail:state}));
 }
 
 function enqueue(control, value, immediate=false) {

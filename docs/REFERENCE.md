@@ -450,6 +450,12 @@ Control's state never includes it), and `renderStats` ends by dispatching
 product script can render extra readings from the same sample (Mac Control has
 no listener).
 
+Likewise `render` in `app.js` ends every render (each `/api/state` read, control,
+preset or media response, and connection change) by dispatching `document` event
+`dashboard:state` with the current `/api/state` body as `detail`, or `null` before
+the first read and after logout, so a product script can react to state without a
+second poll (Mac Control has no listener).
+
 ### Elements the shared scripts need
 
 A product page that loads the shared scripts must contain these, or a lookup
