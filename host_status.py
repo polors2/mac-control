@@ -39,11 +39,20 @@ def tailscale_status(data):
                       'NoState': 'starting', 'InUseOtherUser': 'needs-login'}.get(backend, 'unavailable')}
 
 
+TAILSCALE_CANDIDATES = ('/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale',
+                        '/Applications/Tailscale.app/Contents/MacOS/Tailscale')
+
+
 class HostStatus:
-    def __init__(self, claude_usage_path=None, claude_probe=None, codex_probe=None):
+    def __init__(self, claude_usage_path=None, claude_probe=None, codex_probe=None,
+                 battery_reader=None, tailscale_candidates=None):
+        """battery_reader() returns a battery_status()-shaped dict (default: pmset).
+        tailscale_candidates are checked in order before the tailscale found on PATH."""
         self.claude_usage_path = claude_usage_path
         self.claude_probe = claude_probe
         self.codex_probe = codex_probe
+        self.battery_reader = battery_reader if battery_reader is not None else self.read_pmset_battery
+        self.tailscale_candidates = tuple(TAILSCALE_CANDIDATES if tailscale_candidates is None else tailscale_candidates)
         self.lock = threading.Lock()
         self.cached = None
         self.cached_at = 0
@@ -51,20 +60,23 @@ class HostStatus:
     @staticmethod
     def run(command):
         return subprocess.run(command, capture_output=True, text=True, timeout=2, check=True,
-                              env={**os.environ, 'LC_ALL': 'C', 'LANG': 'C'}).stdout
+                              env={**os.environ, 'LC_ALL': 'C', 'LANG': 'C'},
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+
+    def read_pmset_battery(self):
+        # self.run is looked up per call, so patching it on an instance still applies.
+        return battery_status(self.run(['/usr/bin/pmset', '-g', 'batt']))
 
     def snapshot(self):
         with self.lock:
             if self.cached is not None and time.monotonic() - self.cached_at < 10:
                 return self.cached
             try:
-                battery = battery_status(self.run(['/usr/bin/pmset', '-g', 'batt']))
+                battery = self.battery_reader()
             except (OSError, subprocess.SubprocessError, ValueError):
                 battery = battery_status('')
-            binary = next((path for path in (
-                '/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale',
-                '/Applications/Tailscale.app/Contents/MacOS/Tailscale', shutil.which('tailscale'))
-                if path and Path(path).is_file() and os.access(path, os.X_OK)), None)
+            binary = next((path for path in (*self.tailscale_candidates, shutil.which('tailscale'))
+                           if path and Path(path).is_file() and os.access(path, os.X_OK)), None)
             if binary:
                 try:
                     tailscale = tailscale_status(json.loads(self.run([binary, 'status', '--json', '--peers=false'])))

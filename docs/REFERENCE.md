@@ -20,7 +20,10 @@ A private intranet dashboard for display brightness, keyboard backlight, sound, 
 `/usr/bin/pmset -g batt` and `tailscale status --json --peers=false`, with two-second
 command timeouts and a shared, locked ten-second cache refreshed on demand. CLI
 discovery covers `/usr/local/bin`, `/opt/homebrew/bin`, the standard Tailscale app
-bundle and PATH. Connected requires Running plus Self.Online=true; only a summary
+bundle and PATH. `HostStatus(battery_reader=, tailscale_candidates=)` lets another
+platform supply its own battery reader (returning the `battery_status()` shape) and
+Tailscale paths; the defaults are `pmset` through `HostStatus.run` and the macOS
+list above, with PATH still checked last. Connected requires Running plus Self.Online=true; only a summary
 is returned, without peers or account details. Failed reads replace previous data
 with explicit unavailable states. No privileged helper or Tailscale setting changes
 are needed. `web/host-status.js` polls every ten seconds after completion while
@@ -29,7 +32,8 @@ visible and authenticated, discarding late responses on pause/sign-out.
 ## Claude plan usage pill
 
 `claude_usage.py` writes `.runtime/claude-usage.json` (0600, atomic replace,
-`flock` on `claude-usage.lock`) from two Claude Code sources, and reads it for
+an exclusive lock on `claude-usage.lock` from `persistence.exclusive_lock`: `flock`
+on macOS, an `msvcrt` byte lock on Windows) from two Claude Code sources, and reads it for
 the dashboard. Only usage windows are stored. Session IDs, paths, prompts, model
 data, spend, credits and credentials are never stored. Mac Control sends nothing
 over the network for this feature.
@@ -48,7 +52,7 @@ over the network for this feature.
   reads up to 4 MiB of output until the usage reply, and kills the process
   after 30 seconds. No user message is sent, so no model request is made. The
   CLI is found at `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`,
-  `~/.claude/local` or `PATH`. The check keeps `five_hour` and `seven_day`
+  `~/.claude/local`, `~/.local/bin/claude.exe` (Windows) or `PATH`. The check keeps `five_hour` and `seven_day`
   (`utilization`, ISO `resets_at`) and per-model weekly windows from
   `model_scoped`, falling back to `limits[]` rows with `kind=weekly_scoped`.
   Names must be printable and at most 40 characters; at most 4 are kept. A
@@ -85,7 +89,9 @@ the icons hide, and both provider names stay visible.
 
 `codex_usage.py` runs a shared demand-driven background check from `HostStatus`
 on authenticated requests. It finds the Codex CLI through PATH, the Codex or
-ChatGPT app bundle, `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`.
+ChatGPT app bundle, `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, and
+last, only when `LOCALAPPDATA` is set (Windows), the Codex app's
+`%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe`.
 `query_usage()` starts `codex app-server --listen stdio://` from the home
 directory, completes the initialize/initialized handshake, and requests only
 `account/rateLimits/read`. It terminates and reaps the child after the reply;
@@ -306,6 +312,7 @@ Graphs retain the last two minutes:
 
 - CPU: total utilization across all cores, normalized to 0–100%, from Mach CPU tick deltas.
 - GPUs: separate Intel HD Graphics 630 and AMD Radeon Pro 560 cards, each with its own utilization history and power state. Device names come from the PCI registry. macOS AGC explicitly reports when a GPU is powered down; a sleeping GPU has zero utilization and is labeled Sleeping. When active, each card uses that GPU’s own driver counter, with no substitution from the other GPU. A missing active counter is shown as unavailable. Monitoring does not request a Metal device or wake the discrete GPU.
+- `metrics.sample_delta()` adds `nvidiaGpu`, `nvidiaGpuInfo` and `nvidiaTemperature` only when a sample reports an NVIDIA GPU or temperature (for a non-Mac reader). Mac samples never do, so Mac responses are unchanged.
 - Network: separate download/upload byte rates, summed over active physical IP interfaces using 64-bit counters and elapsed sample time. VPN, loopback, and peer-to-peer virtual interfaces are excluded to avoid duplicate traffic.
 
 Temperature and RPM display readings use the same viewer-driven sampler. In Auto, Constant, and Max, the fan helper waits for commands, waking once per minute only for log retention while idle. In Target, it samples CPU temperature, CPU load, and actual fan RPM every two seconds even with the page closed, because cooling regulation must continue. It updates RPM targets when needed; the graphs and network/GPU monitoring still pause without viewers. Missing samples create gaps, not invented data.
@@ -318,9 +325,21 @@ The authenticated `GET /api/power?hours=1|12|24` endpoint returns current watts,
 
 Private `.runtime/power.sqlite3` (0600 inside 0700 `.runtime`) retains 24 hours of raw readings and 90 calendar days of daily totals, including today. Daily boundaries use `Asia/Manila`, independently of the host or viewer timezone. Trapezoidal energy integration divides watt-seconds by 3600 and splits intervals at midnight. Intervals over 25 seconds, missing readings, wall/monotonic clock disagreement, or service restarts do not accumulate assumed energy. Saved totals survive restarts; no pre-install history is invented. Daily rows include recorded seconds, making partial coverage visible. The dashboard shows a separate midnight-to-now cumulative graph and a daily log dialog with a line chart and an expandable table.
 
+## Shared core portability
+
+The shared modules (`auth`, `persistence`, `tailscale_serve`, `metrics`, `power`,
+`controls`, `brightness`, `drives`, `host_status`, `claude_usage`, `codex_usage`)
+are also imported unchanged by a downstream Windows port that pins this repository
+as a git submodule. Keep them standard-library only and Python 3.9-compatible (the
+Command Line Tools interpreter): no `match`, no runtime `X | Y` annotations without
+`from __future__ import annotations`, no parenthesized multi-item `with`, no
+`zip(strict=)`. Platform seams must keep macOS defaults identical: the exclusive
+lock, the `.exe` CLI candidates, `CREATE_NO_WINDOW` (0 on POSIX), the `HostStatus`
+reader and candidate arguments, and the NVIDIA keys described above.
+
 ## Local access boundary
 
-The dashboard listens on IPv4 port 8765 and rejects public client IPs. It checks Host and Origin, requires a password, rate-limits sign-in attempts, and uses revocable HttpOnly/SameSite cookies. It exposes only specific hardware operations, with no arbitrary shell endpoint. Direct LAN access is HTTP for a trusted intranet; its traffic is not encrypted. The optional Tailscale Serve mount provides HTTPS within the tailnet. Do not forward the dashboard port to the internet.
+The dashboard listens on IPv4 port 8765 and rejects public client IPs. It checks Host and Origin, requires a password, rate-limits sign-in attempts, and uses revocable HttpOnly/SameSite cookies. It exposes only specific hardware operations, with no arbitrary shell endpoint. A POST rejected by the source, Host or Origin checks first reads and discards up to 64 KiB of its declared body (2-second limit) so closing the connection cannot reset it before the client reads the 403. Direct LAN access is HTTP for a trusted intranet; its traffic is not encrypted. The optional Tailscale Serve mount provides HTTPS within the tailnet. Do not forward the dashboard port to the internet.
 
 For loopback-only foreground operation, use `python3 server.py --host 127.0.0.1`. A custom port is supported by the foreground server; the supplied persistent service uses 8765.
 

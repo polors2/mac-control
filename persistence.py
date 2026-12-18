@@ -1,8 +1,15 @@
 """Private atomic settings files and bounded, viewer-independent startup restore."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import threading
+
+try:
+    import fcntl
+except ImportError:  # Windows: msvcrt byte-range locks instead of flock.
+    fcntl = None
+    import msvcrt
 
 
 def read_settings(path):
@@ -24,6 +31,31 @@ def write_settings(path, value):
         file.flush()
         os.fsync(file.fileno())
     os.replace(temporary, path)
+
+
+@contextmanager
+def exclusive_lock(path):
+    """Hold an exclusive lock on a private (0600) lock file for the duration of the block.
+    POSIX uses flock, released when the descriptor closes. Windows locks the first byte
+    with msvcrt, retrying for about ten seconds before raising OSError."""
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    locked = False
+    try:
+        if fcntl is not None:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        else:
+            # LK_LOCK retries once per second for about ten seconds, then raises OSError.
+            msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)
+            locked = True
+        yield
+    finally:
+        if locked:
+            try:
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+        os.close(descriptor)
 
 
 class StartupRestore:

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_reviewed": "2026-11-05",
+  "last_reviewed": "2026-12-18",
   "human_readable_companion": "MEMORY.md",
   "entries": [
     {
@@ -44,7 +44,7 @@
       "summary": "Mac Control's full HTTP API and the first integration use case are documented in docs/API.md, packages/contracts/mac-control.openapi.json and packages/contracts/mac-control-api.json.",
       "details": [
         "The implementation has 32 GET/POST operations under /api/. Documentation revision is 1.5.0; there is no negotiated API version. Authenticated /api/openapi.json serves the full contract with its bridge reference; /api/ui serves the UI map; /api/docs serves both Markdown guides. Hardware schemas remain extensible.",
-        "Requests require private/loopback/link-local source and known Host/port checks; cross-site fetches are rejected. POST requires exact http://Host Origin for direct access or the configured HTTPS origin for trusted loopback Tailscale Serve, and a JSON object from 1 through 4096 bytes, even for login and logout.",
+        "Requests require private/loopback/link-local source and known Host/port checks; cross-site fetches are rejected. POST requires exact http://Host Origin for direct access or the configured HTTPS origin for trusted loopback Tailscale Serve, and a JSON object from 1 through 4096 bytes, even for login and logout. A POST rejected by those checks drains up to 64 KiB of its body (2 s limit) before its 403 so the response is reliably delivered.",
         "Private routes use the mac_control cookie, with fixed 24-hour normal or 30-day remembered expiry. Session inspection, sign-in, first setup and stats/leave do not require a valid session; setup requires loopback and leave can remove only the supplied cookie/viewer lease. There is no Mac Control bearer-token API.",
         "Maintain docs/API.md, docs/UI.md, the local OpenAPI, API/use-case manifest, dashboard-ui.json and both memory files together as behavior changes. packages/contracts/openapi.json is the separate Notifier API."
       ],
@@ -57,7 +57,7 @@
         "docs/UI.md",
         "packages/contracts/dashboard-ui.json"
       ],
-      "last_reviewed": "2026-11-04"
+      "last_reviewed": "2026-12-18"
     },
     {
       "id": "notifier-first-use-case",
@@ -160,13 +160,14 @@
       "details": [
         "Decision (2026-11-03): Mac Control never reads Claude credentials or contacts Anthropic itself; Claude Code supplies all usage data with its own sign-in.",
         "Sources: (1) Claude Code's statusLine runs claude_usage.py after each reply (stdin rate_limits has only five_hour/seven_day/spend_limit, no Fable). (2) While host status is requested, UsageProbe runs the claude CLI's experimental get_usage control request (no prompt, no model call, no saved session) at most every 5 minutes; it adds per-model weekly windows (model_scoped, e.g. Fable) and fresh 5h/7d including claude.ai usage.",
-        "Both write only usage windows to .runtime/claude-usage.json (0600, atomic, flock); spend/credits/account details are discarded. Merge: reports within one hour of the same resets_at keep the highest usage; a later window replaces an earlier one; a reply without per-model data keeps the stored list.",
+        "Both write only usage windows to .runtime/claude-usage.json (0600, atomic, persistence.exclusive_lock: flock on macOS); spend/credits/account details are discarded. Merge: reports within one hour of the same resets_at keep the highest usage; a later window replaces an earlier one; a reply without per-model data keeps the stored list.",
         "/api/host-status returns claude.state available/not-configured/unavailable, fiveHour/sevenDay (null after resetsAt) and modelWeekly (expired omitted). The UI dims readings older than 30 minutes, hides Fable unless reported, and shows Manila reset times in the tooltip.",
         "On mbp15 (2026-11-03): the user configured the statusLine; the claude Team plan provides rate_limits; the usage check was verified working under the launch agent. The statusLine command path must change if the checkout moves.",
         "The 5-hour window shows a local Resets in H:MM:SS countdown from resetsAt, refreshed each second while visible and signed in without extra requests. Missing/expired windows hide the timer; at zero the old percentage clears to — until fresh usage arrives."
       ],
       "sources": [
         "claude_usage.py",
+        "persistence.py",
         "host_status.py",
         "server.py",
         "web/host-status.js",
@@ -181,7 +182,7 @@
         "packages/contracts/mac-control.openapi.json",
         "packages/contracts/mac-control-api.json"
       ],
-      "last_reviewed": "2026-11-03"
+      "last_reviewed": "2026-12-18"
     },
     {
       "id": "dashboard-interactions",
@@ -236,7 +237,7 @@
         "Host-status cache refresh triggers a shared background codex app-server account/rateLimits/read check at most every five minutes (30-second timeout, 1 MiB output cap, never concurrent). No prompt, thread or model turn is created.",
         "Codex manages its own ChatGPT sign-in; Mac Control never reads Codex credentials or sends direct OpenAI HTTP requests. Only the codex bucket primary/secondary quota windows are retained, in memory; raw account, credit and other bucket details are discarded.",
         "/api/host-status returns codex.state available/checking/not-configured/unavailable, updatedAt and nullable primary/secondary {usedPercent, resetsAt, windowMinutes}. Failures retain the last good reading with its original timestamp; expired windows become null. Restart clears the cache. UI dims readings older than 30 minutes.",
-        "CLI discovery supports PATH, Codex/ChatGPT app bundles, ~/.local/bin, /opt/homebrew/bin and /usr/local/bin. On mbp15, the ChatGPT bundled CLI returned 5-hour and weekly limits on 2026-11-03. Only the dashboard needs restarting for Python changes.",
+        "CLI discovery supports PATH, Codex/ChatGPT app bundles, ~/.local/bin, /opt/homebrew/bin and /usr/local/bin, then the Windows Codex app CLI under LOCALAPPDATA only when that variable is set. On mbp15, the ChatGPT bundled CLI returned 5-hour and weekly limits on 2026-11-03. Only the dashboard needs restarting for Python changes.",
         "Claude and Codex stay together in a flex group; quota windows stack at laptop widths and on mobile, with both provider names visible.",
         "Reported 300-minute windows show a local Resets in H:MM:SS countdown from resetsAt, refreshed each second while visible and signed in without extra requests. Missing/expired windows hide the timer; at zero the old percentage clears to — until fresh usage arrives."
       ],
@@ -257,7 +258,7 @@
         "packages/contracts/mac-control.openapi.json",
         "packages/contracts/mac-control-api.json"
       ],
-      "last_reviewed": "2026-11-03"
+      "last_reviewed": "2026-12-18"
     },
     {
       "id": "tailscale-serve-publication",
@@ -340,6 +341,37 @@
         "persistence.py"
       ],
       "last_reviewed": "2026-11-05"
+    },
+    {
+      "id": "shared-core-windows-control",
+      "title": "Shared core and portability seams for a Windows port",
+      "kind": "project",
+      "summary": "A downstream Windows port reuses this repository's shared Python modules and web assets unchanged, pinned as a git submodule at merged main commits. Shared modules carry small backward-compatible seams whose defaults reproduce macOS behaviour exactly.",
+      "details": [
+        "Decision (2026-12-18): this repository stays the single canonical source for the shared core (auth, persistence, Tailscale Serve config, metrics, power, controls, brightness, drives, host status, Claude and Codex usage). Changes the port needs arrive here as reviewed PRs; the port pins only merged main commits and never edits vendored copies.",
+        "Rule: shared modules stay standard-library only and Python 3.9-compatible (the macOS Command Line Tools interpreter) while also running on newer Pythons, including Windows. No match statements, no runtime X | Y annotations without from __future__ import annotations, no parenthesized multi-item with, no zip(strict=), no 3.10+ dataclass options. Check changed files with ast.parse(source, feature_version=(3, 9)).",
+        "Rule: no macOS behaviour change. Defaults reproduce today's commands, strings and output; Windows-only data adds response keys only when it is present.",
+        "Seams (2026-12-18): persistence.exclusive_lock(path) is used by claude_usage.record (POSIX: flock on the same 0600 claude-usage.lock; Windows: msvcrt lock on byte 0, about 10 s of retries, then OSError). find_claude checks ~/.local/bin/claude.exe just before PATH. find_codex appends %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin\\codex.exe last, only when LOCALAPPDATA is set. Both query_usage functions and HostStatus.run pass creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), which is 0 (Popen's default) on POSIX.",
+        "HostStatus(battery_reader=None, tailscale_candidates=None): the default reader is read_pmset_battery(), which calls self.run(['/usr/bin/pmset', '-g', 'batt']) at call time; the default candidates are the three macOS Tailscale paths, and shutil.which('tailscale') is still appended at snapshot time.",
+        "metrics.sample_delta adds nvidiaGpu and nvidiaGpuInfo only when a sample reports an NVIDIA GPU (vendor nvidia or 'nvidia' in the name), and nvidiaTemperature only when the sample contains it. macOS samples never do.",
+        "Bug fix (2026-12-18): a POST rejected by the source, Host or Origin checks first drains up to 64 KiB of its declared body (2 s limit, errors ignored) before the 403 is sent. Closing a socket with unread data resets the connection and could lose the 403, seen as intermittent RemoteDisconnected errors in the HTTP tests. Success paths are unchanged."
+      ],
+      "sources": [
+        "persistence.py",
+        "claude_usage.py",
+        "codex_usage.py",
+        "host_status.py",
+        "metrics.py",
+        "server.py",
+        "test_persistence.py",
+        "test_claude_usage.py",
+        "test_codex_usage.py",
+        "test_host_status.py",
+        "test_controls_metrics.py",
+        "test_auth.py",
+        "docs/REFERENCE.md"
+      ],
+      "last_reviewed": "2026-12-18"
     }
   ]
 }

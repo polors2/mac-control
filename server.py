@@ -154,14 +154,40 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             private = False
         if not private or (self.forwarded() and not self.proxied()) or not self.valid_host():
+            if write:
+                self.discard_body()
             self.json(403, {'error': 'This service only accepts local network connections and known host addresses.'})
             return False
         origin = self.headers.get('Origin')
         expected_origin = SERVE_CONFIG.origin if self.proxied() else 'http://' + self.headers.get('Host')
         if (write and origin != expected_origin) or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+            if write:
+                self.discard_body()
             self.json(403, {'error': 'Open the control panel directly to send commands.'})
             return False
         return True
+
+    def discard_body(self, limit=65536, seconds=2):
+        """Read and drop up to 64 KiB of a rejected POST body. Closing a socket with unread
+        data makes the kernel reset the connection, which can destroy the 403 in flight."""
+        try:
+            remaining = min(int(self.headers.get('Content-Length', '0')), limit)
+        except ValueError:
+            return
+        deadline = time.monotonic() + seconds
+        try:
+            previous = self.connection.gettimeout()
+            self.connection.settimeout(seconds)
+            try:
+                while remaining > 0 and time.monotonic() < deadline:
+                    chunk = self.rfile.read1(min(remaining, 8192))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+            finally:
+                self.connection.settimeout(previous)
+        except (OSError, ValueError):
+            pass
 
     def proxied(self):
         return SERVE_CONFIG is not None and SERVE_CONFIG.matches(self.client_address[0], self.headers)

@@ -1,8 +1,10 @@
 """Host status parsing and bounded, shared read behavior."""
 import json
+from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import Mock, patch
+from unittest.mock import call
 
 from host_status import HostStatus, battery_status, tailscale_status
 
@@ -81,6 +83,53 @@ class HostStatusTests(unittest.TestCase):
         with patch.object(monitor, 'run', return_value=''), patch('host_status.time.monotonic', return_value=111):
             self.assertEqual(monitor.snapshot()['codex']['state'], 'available')
         self.assertEqual(probe.poke.call_count, 2)
+
+
+class HostStatusInjectionTests(unittest.TestCase):
+    no_battery = {'available': True, 'present': False, 'percent': None, 'source': 'ac', 'state': 'no-battery'}
+
+    def snapshot(self, monitor, installed=(), which=None, run_result=json.dumps({'BackendState': 'Stopped'})):
+        installed = {Path(path) for path in installed}
+        with patch('host_status.Path.is_file', autospec=True, side_effect=lambda path: Path(path) in installed), \
+                patch('host_status.os.access', return_value=True), \
+                patch('host_status.shutil.which', return_value=which), \
+                patch.object(monitor, 'run', return_value=run_result) as run:
+            return monitor.snapshot(), run
+
+    def test_injected_battery_reader_and_tailscale_candidates(self):
+        reader = Mock(return_value=dict(self.no_battery))
+        monitor = HostStatus(battery_reader=reader, tailscale_candidates=('/opt/tailscale/tailscale',))
+        result, run = self.snapshot(monitor, installed=['/opt/tailscale/tailscale', '/usr/local/bin/tailscale'])
+        reader.assert_called_once_with()
+        self.assertEqual(result['battery'], self.no_battery)
+        self.assertEqual(result['tailscale'], {'state': 'disconnected'})
+        run.assert_called_once_with(['/opt/tailscale/tailscale', 'status', '--json', '--peers=false'])
+
+    def test_injected_reader_failure_uses_unavailable_battery(self):
+        for error in (OSError('denied'), ValueError('bad'), subprocess.TimeoutExpired('reader', 2)):
+            with self.subTest(error=type(error).__name__):
+                monitor = HostStatus(battery_reader=Mock(side_effect=error), tailscale_candidates=())
+                result, run = self.snapshot(monitor)
+                self.assertEqual(result['battery'], battery_status(''))
+                self.assertEqual(result['tailscale'], {'state': 'not-installed'})
+                run.assert_not_called()
+
+    def test_path_tailscale_is_still_appended_at_snapshot_time(self):
+        monitor = HostStatus(battery_reader=Mock(return_value=dict(self.no_battery)), tailscale_candidates=())
+        result, run = self.snapshot(monitor, installed=['/found/on/path/tailscale'], which='/found/on/path/tailscale')
+        run.assert_called_once_with(['/found/on/path/tailscale', 'status', '--json', '--peers=false'])
+
+    def test_defaults_keep_pmset_and_mac_candidate_order(self):
+        monitor = HostStatus()
+        self.assertEqual(monitor.tailscale_candidates, (
+            '/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale',
+            '/Applications/Tailscale.app/Contents/MacOS/Tailscale'))
+        for installed in monitor.tailscale_candidates:
+            with self.subTest(installed=installed):
+                monitor.cached = None
+                _, run = self.snapshot(monitor, installed=[installed], which='/found/on/path/tailscale')
+                self.assertEqual(run.call_args_list, [call(['/usr/bin/pmset', '-g', 'batt']),
+                                                      call([installed, 'status', '--json', '--peers=false'])])
 
 
 if __name__ == '__main__':

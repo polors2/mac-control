@@ -43,6 +43,11 @@ def sample_delta(previous, current):
     busiest = max(reporting, key=lambda gpu: gpu['percent']) if reporting else None
     intel = next((gpu for gpu in gpus if gpu.get('vendor') == 'intel' or 'intel' in gpu.get('name', '').lower()), None)
     amd = next((gpu for gpu in gpus if gpu.get('vendor') == 'amd' or 'amd' in gpu.get('name', '').lower()), None)
+    nvidia = next((gpu for gpu in gpus if gpu.get('vendor') == 'nvidia' or 'nvidia' in gpu.get('name', '').lower()), None)
+    # NVIDIA keys are additive: present only when such data exists, so macOS output is unchanged.
+    nvidia_keys = {'nvidiaGpu': nvidia.get('percent'), 'nvidiaGpuInfo': nvidia} if nvidia else {}
+    if 'nvidiaTemperature' in current:
+        nvidia_keys['nvidiaTemperature'] = current['nvidiaTemperature']
     memory = current.get('memory')
     valid_memory = (isinstance(memory, dict) and numeric(memory.get('used')) and numeric(memory.get('total'))
                     and 0 <= memory['used'] <= memory['total'] and memory['total'] > 0)
@@ -58,7 +63,7 @@ def sample_delta(previous, current):
             'interfaces': sorted(interfaces) if isinstance(interfaces, dict) else [], 'gpus': gpus,
             'cpuTemperature': current.get('cpuTemperature'), 'gpuTemperature': current.get('gpuTemperature'),
             'intelTemperature': current.get('intelTemperature'), 'amdTemperature': current.get('amdTemperature'),
-            'fans': current.get('fans', []), 'fanMode': current.get('fanMode', 'unavailable')}
+            'fans': current.get('fans', []), 'fanMode': current.get('fanMode', 'unavailable'), **nvidia_keys}
 
 
 class StatsMonitor:

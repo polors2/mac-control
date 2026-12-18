@@ -2,9 +2,11 @@
 import http.client
 import json
 from pathlib import Path
+import socket
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 from auth import AuthStore, REMEMBER_SECONDS
@@ -211,6 +213,84 @@ class HTTPAuthenticationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn('Max-Age', headers['Set-Cookie'])
         self.assertNotIn('Expires', headers['Set-Cookie'])
+
+
+class RejectedPostDrainTests(unittest.TestCase):
+    """A rejected POST must still deliver its 403 when the client sent a body."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        cls.port = cls.http.server_address[1]
+        cls.patches = [patch.object(server, 'AUTH', AuthStore(Path(cls.temp.name) / 'auth.sqlite3')),
+                       patch.object(server, 'INFO', {'port': cls.port}),
+                       patch.object(server, 'HOSTS', {'127.0.0.1'}),
+                       patch.object(server, 'SERVE_CONFIG', None)]
+        for active in cls.patches:
+            active.start()
+        cls.thread = threading.Thread(target=cls.http.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.http.shutdown()
+        cls.http.server_close()
+        cls.thread.join()
+        for active in reversed(cls.patches):
+            active.stop()
+        cls.temp.cleanup()
+
+    def post(self, host=None, origin='http://untrusted.test', split=False):
+        client = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        try:
+            body = json.dumps({'password': 'x' * 2000}).encode()
+            headers = {'Content-Type': 'application/json', 'Origin': origin, 'Content-Length': str(len(body))}
+            if host:
+                headers['Host'] = host
+            if split:
+                # Body arrives after the headers were parsed: the case that lost 403s on Winsock.
+                client.putrequest('POST', '/api/session', skip_host=bool(host))
+                for name, value in headers.items():
+                    client.putheader(name, value)
+                client.endheaders()
+                time.sleep(0.01)
+                client.send(body)
+            else:
+                client.request('POST', '/api/session', body=body, headers=headers)
+            response = client.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            client.close()
+
+    def test_wrong_origin_posts_with_bodies_always_receive_403(self):
+        for attempt in range(50):
+            status, body = self.post(split=attempt % 2 == 1)
+            self.assertEqual(status, 403, attempt)
+            self.assertEqual(body['error'], 'Open the control panel directly to send commands.')
+
+    def test_unknown_host_post_with_body_receives_403(self):
+        for attempt in range(10):
+            status, body = self.post(host='unknown.test:%d' % self.port, origin='http://unknown.test:%d' % self.port,
+                                     split=attempt % 2 == 1)
+            self.assertEqual(status, 403, attempt)
+            self.assertIn('known host addresses', body['error'])
+
+    def test_drain_waits_at_most_about_two_seconds_for_a_missing_body(self):
+        with socket.create_connection(('127.0.0.1', self.port), timeout=10) as connection:
+            connection.sendall(('POST /api/session HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n'
+                                'Origin: http://untrusted.test\r\nContent-Type: application/json\r\n'
+                                'Content-Length: 60000\r\n\r\n{"password":' % self.port).encode())
+            started = time.monotonic()
+            reply = b''
+            while True:
+                chunk = connection.recv(65536)
+                if not chunk:
+                    break
+                reply += chunk
+            elapsed = time.monotonic() - started
+        self.assertTrue(reply.startswith(b'HTTP/1.0 403 '), reply[:40])
+        self.assertLess(elapsed, 5)
 
 
 if __name__ == '__main__':
