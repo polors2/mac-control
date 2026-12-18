@@ -3,6 +3,17 @@ let driveData=[], driveRequest=false, unlockDrive=null, driveTimer, driveGenerat
 const pendingDrives=new Map();
 const driveCards=new Map();
 const driveSize=bytes=>bytes>=1e12 ? `${(bytes/1e12).toFixed(0)} TB`:`${Math.round(bytes/1e9)} GB`;
+// Button and state wording comes from the product profile's drives.labels; the defaults are Mac Control's.
+const driveLabel=(key,fallback)=>globalThis.dashboardProfile?.drives?.labels?.[key] ?? fallback;
+// With drives.confirmUnmount, the first tap on a mounted drive arms an unmount for 4 seconds and a
+// second tap performs it. Without it, one tap mounts or unmounts as before. Returns true to proceed.
+const driveConfirmations=new Map();
+function driveTapConfirmed(drive) {
+  if(!globalThis.dashboardProfile?.drives?.confirmUnmount || !drive.mounted || drive.locked || pendingDrives.size) return true;
+  if(driveConfirmations.has(drive.id)) {clearTimeout(driveConfirmations.get(drive.id));driveConfirmations.delete(drive.id);return true;}
+  driveConfirmations.set(drive.id,setTimeout(()=>{driveConfirmations.delete(drive.id);renderDrives(driveData);},4000));
+  renderDrives(driveData);return false;
+}
 
 function renderDrives(drives) {
   drives=drives.filter(drive=>drive.connected);
@@ -10,6 +21,7 @@ function renderDrives(drives) {
   const container=$('#drive-cards');
   const present=new Set(drives.map(drive=>drive.id));
   for(const [id,card] of driveCards) if(!present.has(id)) {card.remove();driveCards.delete(id);}
+  for(const [id,timer] of driveConfirmations) if(!present.has(id)) {clearTimeout(timer);driveConfirmations.delete(id);}
   container.querySelector('.drive-empty')?.remove();
   $('#drives-status').textContent=!authenticated ? 'SIGN IN TO CONTROL DRIVES':pendingDrives.size ? 'APPLYING MOUNT CHANGE':`${drives.filter(drive=>drive.connected).length} CONNECTED`;
   if(!drives.length) {
@@ -27,7 +39,7 @@ function renderDrives(drives) {
       const subtitle=document.createElement('p');
       heading.append(name,subtitle);
       const button=document.createElement('button');button.className='state-toggle drive-mount-button';
-      button.addEventListener('click',()=>{const current=driveData.find(item=>item.id===drive.id);if(current) changeDrive(current);});
+      button.addEventListener('click',()=>{const current=driveData.find(item=>item.id===drive.id);if(current && driveTapConfirmed(current)) changeDrive(current);});
       top.append(symbol,heading,button);
       const status=document.createElement('div');status.className='drive-state';
       status.append(document.createElement('i'),document.createElement('span'));
@@ -38,12 +50,14 @@ function renderDrives(drives) {
     const filesystems=[...new Set((drive.volumes || []).map(volume=>(volume.filesystem || '').toUpperCase()))];
     card.querySelector('.drive-heading p').textContent=[driveSize(drive.size),...filesystems,drive.encrypted ? 'Encrypted':null].filter(Boolean).join(' · ');
     const button=card.querySelector('button');
-    button.setAttribute('aria-pressed',String(!!drive.mounted));button.setAttribute('aria-label',`${drive.locked ? 'Unlock and mount':drive.mounted ? 'Unmount':'Mount'} ${drive.name}`);
+    const confirming=driveConfirmations.has(drive.id) && !!drive.mounted && !drive.locked && !pendingDrives.has(drive.id);
+    button.setAttribute('aria-pressed',String(!!drive.mounted));button.setAttribute('aria-label',`${drive.locked ? driveLabel('unlockAction','Unlock and mount'):confirming ? driveLabel('confirmAction','Confirm unmount'):drive.mounted ? driveLabel('unmountAction','Unmount'):driveLabel('mountAction','Mount')} ${drive.name}`);
     button.disabled=!authenticated || !drive.connected || pendingDrives.size>0;
-    button.textContent=pendingDrives.has(drive.id) ? pendingDrives.get(drive.id) ? 'Mounting…':'Unmounting…':drive.locked ? 'Unlock':drive.mounted ? 'Mounted':'Unmounted';
+    button.classList.toggle('is-confirming',confirming);
+    button.textContent=pendingDrives.has(drive.id) ? pendingDrives.get(drive.id) ? driveLabel('mounting','Mounting…'):driveLabel('unmounting','Unmounting…'):drive.locked ? driveLabel('unlock','Unlock'):confirming ? driveLabel('confirm','Tap again to eject'):drive.mounted ? driveLabel('mounted','Mounted'):driveLabel('unmounted','Unmounted');
     const dot=card.querySelector('.drive-state i');dot.className=drive.mounted ? 'is-mounted':'';
     const label=card.querySelector('.drive-state span');
-    label.textContent=drive.locked ? 'Locked · password required':!drive.connected ? 'USB disconnected':drive.state==='partial' ? 'Some volumes are mounted':drive.mounted ? (drive.volumes || []).filter(volume=>volume.mounted).map(volume=>volume.mountPoint).join(' · '):'Unmounted · available to remount';
+    label.textContent=drive.locked ? driveLabel('stateLocked','Locked · password required'):!drive.connected ? driveLabel('stateDisconnected','USB disconnected'):drive.state==='partial' ? driveLabel('statePartial','Some volumes are mounted'):drive.mounted ? (drive.volumes || []).filter(volume=>volume.mounted).map(volume=>volume.mountPoint).join(' · '):driveLabel('stateUnmounted','Unmounted · available to remount');
   }
 }
 function promptUnlock(drive,message='') {

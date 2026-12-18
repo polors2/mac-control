@@ -149,18 +149,26 @@ Sources: [AGENTS.md](AGENTS.md), [mbp15 runbook](docs/machines/mbp15.md),
 
 ## verification-workflow — Match checks to the change
 
-Kind: `workflow`. Last reviewed: `2026-11-02`.
+Kind: `workflow`. Last reviewed: `2026-12-18`.
 
 Use the repository's documented checks when relevant; recording a command here
 does not mean it has been run.
 
 - The Python test suite is `python3 -m unittest discover`.
+- The JavaScriptCore suites (`test_web_interactions.py`, `test_copy_progress.py`)
+  load macOS's framework by default. Elsewhere, set `MAC_CONTROL_JSC_LIBRARY` to
+  a JavaScriptCore C API library (for example the GTK
+  `libjavascriptcoregtk-6.0.so.1` in Playwright's WebKit bundle, with
+  `LD_LIBRARY_PATH` set to the bundle's `lib` and `sys/lib` directories);
+  without it they are skipped off macOS.
 - Native build preflight is `./install.command --check`.
 - Check the active installation with `python3 service.py status` before service
   management. Documentation-only work needs no service restart.
 
 Sources: [README.md](README.md), [AGENTS.md](AGENTS.md),
-[mbp15 runbook](docs/machines/mbp15.md).
+[mbp15 runbook](docs/machines/mbp15.md),
+[test_web_interactions.py](test_web_interactions.py),
+[test_copy_progress.py](test_copy_progress.py).
 
 ## host-status-indicators — Read-only host battery and Tailscale indicators
 
@@ -286,6 +294,7 @@ behaviour exactly.
 - Bug fix (2026-12-18): a POST rejected by the source, Host or Origin checks first drains up to 64 KiB of its declared body (2 s limit, errors ignored) before the 403 is sent. Closing a socket with unread data resets the connection and could lose the 403, seen as intermittent `RemoteDisconnected` errors in the HTTP tests. Success paths are unchanged.
 - HTTP core (2026-12-18): `webcore.DashboardHandler` is the single implementation of the source, Host, forwarding, Origin and `Sec-Fetch-Site` checks, the drain, the JSON body check, security headers, logging, cookies, sessions and table dispatch, moved unchanged from `server.Handler`. A product sets `server_version`, `cookie_name`, `setup_error`, `static_files` and `routes` (`(method, path)` → `Route(handler, session)`) and implements `site()` and `services()`, which are read per request. `webcore.session_status`, `login` and `logout` are the standard handlers. `dashboard_api.py` holds the shared endpoint handlers and `hardware_state()`; each keeps its own error handling, with no catch-all. `server.Handler` subclasses the core with `server_version` MacControl (`service.running()` checks it), cookie `mac_control` and the Mac setup message; mac-only handlers (graphics, fans, inputs, connection, file activity) stay in `server.py` and read its globals at call time. `test_http_characterization.py` pinned status codes, messages, headers, check order and cookies before the move and passes unchanged after it; `test_webcore.py` drives the core through a minimal second product.
 - Host-status contract (2026-12-18): `packages/contracts/host-status.schema.json` (JSON Schema 2020-12; `$defs` HostStatus, Battery, Tailscale, ClaudeUsage, CodexUsage, UsageWindow, ModelUsageWindow, CodexUsageWindow) is the single shape of `/api/host-status`, moved from the inline OpenAPI schema; objects still allow additional properties. The OpenAPI `HostStatus` component is a `$ref` to it, and authenticated `GET /api/host-status.schema.json` serves it byte for byte. `contract_check.validate(instance, schema, base_dir)` is a standard-library validator for the keywords the contracts use; it raises on unsupported keywords. `test_host_status_contract.py` validates real `HostStatus` output in every battery, Tailscale, Claude and Codex state.
+- Frontend profile seam (2026-12-18): the shared web scripts read an optional JSON data block `<script type="application/json" id="dashboard-profile">` into `globalThis.dashboardProfile` (missing or invalid gives `{}`). `dashboardCopy(key, fallback)` returns `copy[key]` unless it is missing or `null`. Keys: `sliders`, `gpus`, `temperatures`, `drives.confirmUnmount`, `drives.labels` and `copy`; every default is the literal the scripts used before, and Mac Control's `index.html` has no profile, so macOS behaviour is unchanged. A state `brightnessNote` replaces "Built-in display"; `renderStats` dispatches a `document` `dashboard:stats` event with the stats response. Sections a product page may omit are guarded: `#graphics-toggle`, `#keyboard-note`, `#keyboard-auto`, `#media-help`, and the fan box (`const fanUi = !!$('#fan-auto')`). With `drives.confirmUnmount`, unmounting a mounted drive takes a second tap within 4 seconds; mounting stays one tap. Code inside test-sliced regions reads `globalThis.dashboardProfile?.…` inline, never a helper. docs/REFERENCE.md lists every key, default and reader, and the element ids the scripts require versus treat as optional.
 
 Sources: [persistence.py](persistence.py), [claude_usage.py](claude_usage.py),
 [codex_usage.py](codex_usage.py), [host_status.py](host_status.py),
@@ -303,4 +312,8 @@ Sources: [persistence.py](persistence.py), [claude_usage.py](claude_usage.py),
 [test_host_status_contract.py](test_host_status_contract.py),
 [test_contract_check.py](test_contract_check.py),
 [test_python_compat.py](test_python_compat.py),
+[web/app.js](web/app.js), [web/stats.js](web/stats.js), [web/power.js](web/power.js),
+[web/host-status.js](web/host-status.js), [web/drives.js](web/drives.js),
+[test_web_interactions.py](test_web_interactions.py),
+[test_copy_progress.py](test_copy_progress.py),
 [docs/REFERENCE.md](docs/REFERENCE.md), [docs/API.md](docs/API.md).

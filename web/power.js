@@ -14,7 +14,7 @@ function renderPowerDetail(energy) {
   const data=powerData, now=data?.now || Date.now()/1000;
   $('#activity-dialog .eyebrow').textContent=energy ? 'POWER & ENERGY · TODAY · MANILA':`POWER & ENERGY · LAST ${powerHours} ${powerHours===1 ? 'HOUR':'HOURS'}`;
   $('#activity-title').textContent=energy ? 'Energy today':expandedActivity==='power-now' ? 'Current power draw':'Power draw';
-  $('#activity-detail').textContent=energy ? 'Cumulative recorded energy since 12:00am, Asia/Manila.':'Whole-Mac system power · readings every 10 seconds.';
+  $('#activity-detail').textContent=energy ? 'Cumulative recorded energy since 12:00am, Asia/Manila.':dashboardCopy('powerDetail', 'Whole-Mac system power · readings every 10 seconds.');
   $('#activity-summary').classList.remove('has-memory');
   $('#memory-available').hidden=true;
   const container=$('#activity-values');container.replaceChildren();
